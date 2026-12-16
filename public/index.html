@@ -56,6 +56,12 @@
         <a href="#dashboard" data-view="dashboard"><span class="ico">📊</span>แดชบอร์ดการมารับบริการ</a>
         <a href="#visits" data-view="visits"><span class="ico">📋</span>ข้อมูลผู้มารับบริการ</a>
         <a href="#er" data-view="er"><span class="ico">🚑</span>ห้องฉุกเฉิน (ER)</a>
+        <div class="menu-head">มอนิเตอร์ SLA (เรียลไทม์)</div>
+        <a href="/monitor#command"><span class="ico">🧭</span>ผู้บริหาร / หัวหน้างาน</a>
+        <a href="/monitor#staff"><span class="ico">🚦</span>คิวปฏิบัติการ (เจ้าหน้าที่)</a>
+        <a href="/monitor#reasons"><span class="ico">📝</span>สาเหตุความล่าช้า (CQI)</a>
+        <a href="/board" target="_blank" rel="noopener"><span class="ico">📺</span>จอสถานะผู้ป่วย ↗</a>
+        <a href="/monitor#settings"><span class="ico">⚙</span>ตั้งค่าเกณฑ์ SLA</a>
       </nav>
       <div class="side-foot">
         <div class="user-chip"><div class="avatar" id="avatar">?</div><div><b id="userName">-</b><small id="userKind"></small></div></div>
@@ -90,6 +96,16 @@
             <input type="checkbox" id="onlyAppt" checked> 📅 เฉพาะผู้ป่วยนัด
           </label>
         </div>
+        <div class="f opd-only" style="min-width:auto">
+          <label class="check-appt" title="ไม่ใช้เวลาเปิด visit · เริ่มนับที่เวลาเริ่มซักประวัติของจุดบริการแทน (ไม่รวมเวลารอก่อนซักประวัติ)">
+            <input type="checkbox" id="fromScreen"> 🩺 ใช้เวลาเริ่มซักประวัติของจุดบริการ
+          </label>
+        </div>
+        <div class="f opd-only" style="min-width:auto">
+          <label class="check-appt" title="ตัดคนที่มี Lab / X-ray / CT / Ultrasound หรือมีหัตถการ ใน visit นี้ออก">
+            <input type="checkbox" id="noInv"> 🔬 ไม่นับคนที่มี investigation
+          </label>
+        </div>
         <div class="f" style="min-width:auto"><button id="btnSearch" class="btn btn-primary">🔍 แสดงข้อมูล</button></div>
       </div>
       <div id="alert" class="alert"></div>
@@ -110,7 +126,7 @@
           </div>
         </div>
         <div class="card" style="margin-top:16px">
-          <div class="card-title">จำนวนผู้มารับบริการตามช่วงเวลา (เวลาเปิดบริการ)</div>
+          <div class="card-title">จำนวนผู้มารับบริการตามช่วงเวลา (<span id="hourBasis">เวลาเปิดบริการ</span>)</div>
           <div class="card-sub"><span id="hourSub">ทุกจุดบริการ</span> · เทียบ ไม่เกิน 2 ชม. กับ เกิน 2 ชม. ในแต่ละชั่วโมง</div>
           <div class="legend chart-legend">
             <span><i style="background:var(--ok-bar)"></i>ไม่เกิน 2 ชม. <b id="hourOkSum">0</b></span>
@@ -171,7 +187,7 @@
             </div>
             <div class="legend">
               <span><i style="background:var(--danger-bg);border:1px solid #f5c6c5"></i>⚠ เกิน 2 ชั่วโมง</span>
-              <span>ตัวเลขเล็ก = เวลาของแต่ละช่วง: ซักประวัติ นับจากมาถึง · แพทย์ นับจากซักประวัติเสร็จ · จ่ายยา นับจากแพทย์ตรวจเสร็จ</span>
+              <span>ตัวเลขเล็ก = เวลาของแต่ละช่วง: <span id="legendNurse">ซักประวัติ นับจากมาถึง</span> · แพทย์ นับจากซักประวัติเสร็จ · จ่ายยา นับจากแพทย์ตรวจเสร็จ</span>
             </div>
           </div>
           <div class="table-wrap">
@@ -239,6 +255,8 @@
             <tr><td>จ่ายยา</td><td colspan="2">ลองทุกแหล่งให้อัตโนมัติ <b>ทีละราย</b> ใช้แหล่งแรกที่มีเวลาบันทึก ตามลำดับด้านล่าง (โรงพยาบาลที่บางครั้งกดจ่ายยา บางครั้งไม่กด หรือใช้ปะปนกัน ก็คิดเวลาได้)
               <ol class="drug-chain" id="aboutDrug"></ol></td></tr>
             <tr><td>ผู้ป่วยนัด</td><td><code>oapp.hn = ovst.hn</code> และ <code>oapp.nextdate = ovst.vstdate</code></td><td>ติ๊ก “เฉพาะผู้ป่วยนัด” = นับเฉพาะคนที่มีใบนัดตรงกับวันที่มารับบริการ ไม่นับผู้ป่วยที่ไม่ได้นัด (ใช้กับทั้ง 2 เมนู)</td></tr>
+            <tr><td>ใช้เวลาเริ่มซักประวัติของจุดบริการ</td><td><code>ovst_service_time</code> type <code>OPD-SCREEN</code> ที่ <code>depcode = ovst.main_dep</code></td><td>ติ๊กแล้ว <b>ไม่ใช้เวลาเปิด visit</b> เริ่มนับที่เวลาเริ่มซักประวัติของจุดบริการแทน (ใช้กับทั้ง 2 เมนู)<br><small>ไม่มีซักประวัติที่จุดบริการนั้น ใช้การซักประวัติครั้งแรกของ visit แสดงป้าย “ซักที่จุดอื่น” · ไม่มีเวลาซักประวัติ หรือซักหลังแพทย์เริ่มตรวจ = ไม่คิดระยะเวลารวม</small></td></tr>
+            <tr><td>ไม่นับคนที่มี investigation</td><td><code>lab_head</code> · <code>xray_report</code> · <code>doctor_operation</code> · <code>dtmain</code> · <code>physic_list</code> · <code>health_med_service</code> · <code>operation_list</code> · <code>opitemrece.income = 11</code></td><td>ติ๊กแล้ว ตัดคนที่มี Lab, X-ray / CT / Ultrasound / Mammogram หรือหัตถการใน visit นั้นออกทั้งคน (ใช้กับทั้ง 2 เมนู)<br><small>หัตถการ = ทำแผล ฉีดยา EKG ทันตกรรม กายภาพบำบัด นวดแผนไทย ผ่าตัด ฯลฯ · <b>ไม่ถือเป็นหัตถการ</b>: O2 sat, วัดสายตา, วัดความดันลูกตา, ตาบอดสี และทันตกรรมที่มาตรวจ / ติดตาม / รับคำแนะนำอย่างเดียว</small></td></tr>
             <tr><td>ห้องที่ไม่นับเวลา</td><td><code>ovst.main_dep</code> อยู่ในรายการที่เลือก (ปุ่ม “🚫 ห้องที่ไม่นับเวลา”)</td><td>ตัดออกจากเมนู OPD ทั้งหมด เช่น ห้องให้เลือด / หัตถการ ที่ใช้เวลานานแน่นอน</td></tr>
             <tr><td>ไม่นับผู้ป่วย ER</td><td>visit ที่มีแถวใน <code>er_regist</code></td><td>ผู้ป่วยที่ลงทะเบียนห้องฉุกเฉิน ตัดออกจาก OPD ทั้งหมด ไปแสดงที่เมนู “ห้องฉุกเฉิน (ER)”</td></tr>
             <tr><td>จุดบริการ</td><td><code>ovst.main_dep</code> ↔ <code>kskdepartment.depcode</code></td><td>ห้องตรวจหลักของ visit</td></tr>
@@ -257,7 +275,7 @@
               <li>ถ้าขั้นถัดไปเริ่ม <b>ก่อน</b> ขั้นก่อนหน้าเสร็จ จะแสดงป้าย <span class="badge overlap">เวลาทับซ้อน</span> และไม่นำมาคิดเฉลี่ย</li>
               <li><b>คนไข้ไม่มียา</b> (ใน <code>opitemrece</code> ของ vn นั้น ไม่มีหมวด <code>income</code> 03 ค่ายาและสารอาหารทางเส้นเลือด / 04 ค่ายากลับบ้าน / 17 ค่ายานอกบัญชียาหลักฯ และไม่มีเวลาจ่ายยา) = ช่องจ่ายยาแสดง <span class="badge nodrug">ไม่มียา</span> เวลา 0 · นับว่ารับบริการครบ โดยระยะเวลารวมจบที่แพทย์ตรวจเสร็จ · ค่าเฉลี่ยช่องจ่ายยาคิดเฉพาะคนที่มียา</li>
             </ul></li>
-          <li><b>ระยะเวลารวม</b> = เวลาจุดสุดท้ายที่มีบันทึก − เวลาเปิดบริการ · ถ้ายังไม่มีเวลาจ่ายยาจะมีป้าย <span class="badge gray">ยังไม่ครบ</span></li>
+          <li><b>ระยะเวลารวม</b> = เวลาจุดสุดท้ายที่มีบันทึก − เวลาเปิดบริการ (หรือเวลาเริ่มซักประวัติของจุดบริการ ถ้าติ๊กไว้) · ถ้ายังไม่มีเวลาจ่ายยาจะมีป้าย <span class="badge gray">ยังไม่ครบ</span></li>
           <li><b>เกิน 2 ชั่วโมง</b> (120 นาที) แสดง <span class="badge red">⚠ สีแดง</span></li>
           <li><b>ค่าเฉลี่ย</b> คิดเฉพาะรายที่มีเวลาของจุดนั้น (รายที่ว่างไม่นำมาหาร) · ไม่เลือกห้อง = เฉลี่ยทั้งหมด · เลือกห้อง = เฉลี่ยเฉพาะห้องนั้น</li>
           <li>คิดจาก วันที่+เวลา เต็ม จึงข้ามเที่ยงคืนได้ถูกต้อง · ถ้าเวลาจุดใด <b>ก่อน</b> เวลาเปิดบริการ จะไม่นำมาคิด</li>

@@ -26,6 +26,12 @@ const QUEUE_SCREEN_DEPS = ['262', '263', '357', '358']; // 262/263 แพทย�
 const QUEUE_TABLES = ['opd_dep_queue.vn', 'opd_dep_queue.depcode', 'opd_dep_queue.accept_datetime'];
 const NURSE_QUEUE = `CASE WHEN o.main_dep IN (${QUEUE_SCREEN_DEPS.map((d) => `'${d}'`).join(',')})
   THEN (SELECT MIN(q.accept_datetime) FROM opd_dep_queue q WHERE q.vn = o.vn AND q.depcode = o.main_dep) END`;
+// เริ่มนับที่ซักประวัติ (checkbox "ใช้เวลาเริ่มซักประวัติของจุดบริการ") : การซักประวัติรอบแรกที่ห้องเดียวกับ main_dep
+//   1 visit มักซักประวัติหลายจุด (จุดคัดกรอง / เปลนอน / หลังพบแพทย์) จึงต้องเทียบ depcode
+const svcDep = (agg, col) =>
+  `(SELECT ${agg}(s.${col}) FROM ovst_service_time s WHERE s.vn = o.vn AND s.ovst_service_time_type_code = 'OPD-SCREEN' AND s.depcode = o.main_dep)`;
+const NURSE_DEP = svcDep('MIN', 'service_begin_datetime');
+const NURSE_DEP_END = svcDep('MIN', 'service_end_datetime');
 const DOCTOR_END = svc('MAX', 'service_end_datetime', 'OPD-DOCTOR');
 
 // ระยะเวลาระหว่าง 2 จุด (นาที) · ติดลบ = เวลาทับซ้อน · เกิน 24 ชม. = ลงข้อมูลผิด
@@ -71,6 +77,40 @@ const HAS_DRUG_REQ = ['opitemrece.vn', 'opitemrece.income'];
 const HAS_DRUG_EXPR = `(CASE WHEN EXISTS (SELECT 1 FROM opitemrece i WHERE i.vn = o.vn AND i.income IN (${DRUG_INCOME.map((c) => `'${c}'`).join(',')})) THEN 1 ELSE 0 END)`;
 const hasDrugCol = (have) => (HAS_DRUG_REQ.every((r) => have.has(r)) ? HAS_DRUG_EXPR : '1');
 
+// ---------- investigation (checkbox "ไม่นับคนที่มี investigation") ----------
+// มีรายการใดรายการหนึ่งใน visit นี้ = ตัดออก · ตารางที่ไม่มีในฐานข้อมูลจะข้ามไป
+// การวัด/ตรวจพื้นฐานที่ทำแทบทุกคน (O2 sat, วัดสายตา, ความดันลูกตา, ตรวจช่องปาก) บันทึกปนอยู่ในตารางหัตถการ ไม่นับเป็นหัตถการ
+const BASIC_OPER = ['%o2 sat%', '%วัดสายตา%', '%ค่าสายตา%', '%ความดันลูกตา%', '%ตาบอดสี%', '%สมรรถภาพการมองเห็น%'];
+const BASIC_DENTAL = ['ตรวจ%', 'ติดตามการรักษา%', 'ให้คำแนะนำ%', 'สอน%'];
+const notLike = (col, list) => list.map((x) => `LOWER(COALESCE(${col}, '')) NOT LIKE '${x}'`).join(' AND ');
+const INVEST = [
+  { kind: 'lab', requires: ['lab_head.vn'], cond: 'EXISTS (SELECT 1 FROM lab_head z WHERE z.vn = o.vn)' },
+  // xray_report = X-ray / CT / Ultrasound / Mammogram ทุกรายการที่สั่ง
+  { kind: 'xray', requires: ['xray_report.vn'], cond: 'EXISTS (SELECT 1 FROM xray_report z WHERE z.vn = o.vn)' },
+  { kind: 'xray', requires: ['xray_head.vn'], cond: 'EXISTS (SELECT 1 FROM xray_head z WHERE z.vn = o.vn)' },
+  { kind: 'proc', requires: ['doctor_operation.vn', 'doctor_operation.er_oper_code', 'er_oper_code.er_oper_code', 'er_oper_code.name'],
+    cond: `EXISTS (SELECT 1 FROM doctor_operation z LEFT JOIN er_oper_code c ON c.er_oper_code = z.er_oper_code WHERE z.vn = o.vn AND ${notLike('c.name', BASIC_OPER)})` },
+  { kind: 'proc', requires: ['dtmain.vn', 'dtmain.tmcode', 'dttm.code', 'dttm.name'],
+    cond: `EXISTS (SELECT 1 FROM dtmain z LEFT JOIN dttm c ON c.code = z.tmcode WHERE z.vn = o.vn AND ${notLike('c.name', BASIC_DENTAL)})` },
+  { kind: 'proc', requires: ['health_med_service.vn', 'health_med_service.health_med_service_id', 'health_med_service_operation.health_med_service_id'],
+    cond: 'EXISTS (SELECT 1 FROM health_med_service z JOIN health_med_service_operation c ON c.health_med_service_id = z.health_med_service_id WHERE z.vn = o.vn)' },
+  { kind: 'proc', requires: ['physic_list.vn'], cond: 'EXISTS (SELECT 1 FROM physic_list z WHERE z.vn = o.vn)' },
+  { kind: 'proc', requires: ['operation_list.vn'], cond: 'EXISTS (SELECT 1 FROM operation_list z WHERE z.vn = o.vn)' },
+  // หมวดค่ารักษา 11 = ค่าทำหัตถการ และวิสัญญี
+  { kind: 'proc', requires: ['opitemrece.vn', 'opitemrece.income'], cond: "EXISTS (SELECT 1 FROM opitemrece z WHERE z.vn = o.vn AND z.income = '11')" },
+];
+const INVEST_KINDS = ['lab', 'xray', 'proc'];
+// เงื่อนไข SQL ของแต่ละกลุ่ม ตามตารางที่มีจริง · ไม่มีตารางเลย = เป็นเท็จเสมอ
+const investCond = (have, kind) => {
+  const c = INVEST.filter((x) => x.kind === kind && x.requires.every((r) => have.has(r))).map((x) => x.cond);
+  return c.length ? `(${c.join(' OR ')})` : '(1 = 0)';
+};
+function countInvest(list) {
+  const m = { total: list.length };
+  for (const k of INVEST_KINDS) m[k] = list.filter((x) => x[k]).length;
+  return m;
+}
+
 const OVER_LIMIT_MIN = 120; // เกิน 2 ชั่วโมง = สีแดง
 const MAX_ROWS = 20000;
 
@@ -80,7 +120,7 @@ function resetDetection() { haveCols = null; }
 
 async function loadColumns(run) {
   if (haveCols) return haveCols;
-  const all = [NURSE, DOCTOR, ...Object.values(DRUG_OPTIONS), { requires: ER_TABLES }, { requires: HAS_DRUG_REQ }, { requires: QUEUE_TABLES }].flatMap((x) => x.requires);
+  const all = [NURSE, DOCTOR, ...Object.values(DRUG_OPTIONS), { requires: ER_TABLES }, { requires: HAS_DRUG_REQ }, { requires: QUEUE_TABLES }, ...INVEST].flatMap((x) => x.requires);
   const tables = [...new Set(all.map((x) => x.split('.')[0]))];
   let cols = [];
   try {
@@ -189,14 +229,14 @@ async function setExcluded(run, { deps }) {
 const APPT_COND = 'EXISTS (SELECT 1 FROM oapp a WHERE a.hn = o.hn AND a.nextdate = o.vstdate)';
 const isAppt = (v) => v === true || v === 1 || v === '1' || v === 'true';
 
-async function departments(run, { start, end, appt }) {
+async function departments(run, { start, end, appt, noInv }) {
   checkDate(start); checkDate(end);
   const have = await loadColumns(run);
   const ex = excludeCond();
   const rows = await run(
     `SELECT o.main_dep AS depcode, k.department AS department, COUNT(*) AS cnt
        FROM ovst o LEFT JOIN kskdepartment k ON k.depcode = o.main_dep
-      WHERE o.vstdate BETWEEN ? AND ? AND o.main_dep IS NOT NULL${isAppt(appt) ? ' AND ' + APPT_COND : ''}${have.has('er_regist.vn') ? ' AND ' + NOT_ER : ''}${ex.sql}
+      WHERE o.vstdate BETWEEN ? AND ? AND o.main_dep IS NOT NULL${isAppt(appt) ? ' AND ' + APPT_COND : ''}${have.has('er_regist.vn') ? ' AND ' + NOT_ER : ''}${ex.sql}${isAppt(noInv) ? INVEST_KINDS.map((k) => ' AND NOT ' + investCond(have, k)).join('') : ''}
       GROUP BY o.main_dep, k.department
       ORDER BY k.department`,
     [start, end, ...ex.params]
@@ -204,8 +244,11 @@ async function departments(run, { start, end, appt }) {
   return rows.map((r) => ({ depcode: r.depcode, department: r.department || `(${r.depcode})`, count: Number(r.cnt) }));
 }
 
-async function visits(run, { start, end, dep, appt }) {
+// noInv = ตัด visit ที่มี Lab / X-ray / CT / Ultrasound / หัตถการ ออก
+// fromScreen = ไม่ใช้เวลาเปิด visit เลย · เริ่มนับที่เวลาเริ่มซักประวัติของจุดบริการ
+async function visits(run, { start, end, dep, appt, fromScreen, noInv, cutDep }) {
   checkDate(start); checkDate(end); dep = checkDep(dep);
+  fromScreen = isAppt(fromScreen); noInv = isAppt(noInv);
   const src = await detectSources(run);
   const drugs = src.drug.filter((d) => d.available);
   const drugCols = drugs.map((d, i) => `${d.expr} AS drug_${i}`).join(', ');
@@ -217,12 +260,15 @@ async function visits(run, { start, end, dep, appt }) {
   if ((await loadColumns(run)).has('er_regist.vn')) where += ' AND ' + NOT_ER;
   if (dep) { where += ' AND o.main_dep = ?'; params.push(dep); }
   const have = await loadColumns(run);
+  const depScreen = fromScreen && src.nurse && have.has('ovst_service_time.depcode');
   const rows = await run(
     `SELECT o.vn, o.hn, o.vstdate, o.vsttime, o.main_dep, k.department,
             CONCAT(COALESCE(p.pname,''), COALESCE(p.fname,''), ' ', COALESCE(p.lname,'')) AS ptname,
             ${src.nurse ? src.nurse.expr : 'NULL'} AS nurse_time, ${src.doctor ? src.doctor.expr : 'NULL'} AS doctor_time,
             ${src.nurse ? NURSE_END : 'NULL'} AS nurse_end, ${src.doctor ? DOCTOR_END : 'NULL'} AS doctor_end,
             ${QUEUE_TABLES.every((c) => have.has(c)) ? NURSE_QUEUE : 'NULL'} AS nurse_queue,
+            ${depScreen ? `${NURSE_DEP} AS nurse_dep, ${NURSE_DEP_END} AS nurse_dep_end,` : ''}
+            ${noInv ? INVEST_KINDS.map((k) => `CASE WHEN ${investCond(have, k)} THEN 1 ELSE 0 END AS inv_${k},`).join('\n            ') : ''}
             ${hasDrugCol(have)} AS has_drug${drugCols ? ', ' + drugCols : ''}
        FROM ovst o
        LEFT JOIN patient p ON p.hn = o.hn
@@ -233,15 +279,28 @@ async function visits(run, { start, end, dep, appt }) {
     params
   );
 
-  const list = rows.map((r) => {
+  // แยก visit ที่มี investigation ออก (เก็บไว้นับจำนวนที่ตัดออก)
+  const hasInv = (r) => INVEST_KINDS.some((k) => Number(r['inv_' + k]) === 1);
+  const invCut = noInv ? rows.filter(hasInv).map((r) => ({ depcode: r.main_dep, ...Object.fromEntries(INVEST_KINDS.map((k) => [k, Number(r['inv_' + k]) === 1])) })) : [];
+  const list = (noInv ? rows.filter((r) => !hasInv(r)) : rows).map((r) => {
     const vstdate = String(r.vstdate).slice(0, 10);
-    const t0 = toMinutes(r.vsttime, vstdate);
+    const td = toMinutes(r.doctor_time, vstdate);
     // ซักประวัติ: OPD-SCREEN · ไม่มี (ห้องแผนไทย/กายภาพ) ใช้เวลารับคิวห้องตรวจ
     const nurseQ = !present(r.nurse_time) && present(r.nurse_queue);
-    const nurseVal = nurseQ ? r.nurse_queue : r.nurse_time;
+    let nurseVal = nurseQ ? r.nurse_queue : r.nurse_time, nurseEnd = r.nurse_end;
+    let nurseSrc = nurseQ ? 'รับคิวห้องตรวจ' : null;
+    let t0 = toMinutes(r.vsttime, vstdate);
+    if (fromScreen) {
+      // ซักประวัติที่จุดบริการของ visit ก่อน · ไม่มี ใช้รอบแรกสุดของ visit
+      // ที่เริ่มหลังแพทย์ตรวจแล้ว (เช่น ซักที่ "หลังพบแพทย์") ใช้เป็นจุดเริ่มไม่ได้ จะทำให้เวลารวมสั้นเกินจริง
+      const usable = (v) => present(v) && (td === null || toMinutes(v, vstdate) <= td);
+      if (usable(r.nurse_dep)) { nurseVal = r.nurse_dep; nurseEnd = r.nurse_dep_end; nurseSrc = null; }
+      else if (usable(nurseVal)) { if (!nurseQ && depScreen) nurseSrc = 'ซักที่จุดอื่น'; }
+      else { nurseVal = null; nurseEnd = null; nurseSrc = null; }
+      t0 = toMinutes(nurseVal, vstdate); // ไม่มีเวลาซักประวัติ = ไม่มีจุดเริ่ม ไม่คิดเวลารวม
+    }
     const tn = toMinutes(nurseVal, vstdate);
-    const td = toMinutes(r.doctor_time, vstdate);
-    const tnE = toMinutes(r.nurse_end, vstdate), tdE = toMinutes(r.doctor_end, vstdate);
+    const tnE = toMinutes(nurseEnd, vstdate), tdE = toMinutes(r.doctor_end, vstdate);
     // จ่ายยา: ใช้แหล่งแรกที่มีค่าของรายนี้
     const di = drugs.findIndex((_, i) => r['drug_' + i] !== null && r['drug_' + i] !== undefined && r['drug_' + i] !== '');
     const drugVal = di >= 0 ? r['drug_' + di] : null;
@@ -249,13 +308,14 @@ async function visits(run, { start, end, dep, appt }) {
     const noDrug = drugVal === null && Number(r.has_drug) === 0; // ไม่มียา และไม่มีเวลาจ่ายยา
     const diff = (t) => (t0 !== null && t !== null && t >= t0 && t - t0 <= MAX_VALID_MIN ? roundSec(t - t0) : null);
     // ไม่มียา: จบที่แพทย์ตรวจเสร็จ (หรือจุดสุดท้ายที่มี)
-    const ends = [tn, td, tr, noDrug ? toMinutes(r.doctor_end, vstdate) : null].filter((x) => diff(x) !== null);
+    // เริ่มนับที่ซักประวัติ: ต้องมีจุดถัดไปจึงจะมีเวลารวม (ไม่เช่นนั้นจะได้ 0 นาที)
+    const ends = [fromScreen ? null : tn, td, tr, noDrug ? toMinutes(r.doctor_end, vstdate) : null].filter((x) => diff(x) !== null);
     const total = ends.length ? diff(Math.max(...ends)) : null;
     return {
-      vn: r.vn, hn: r.hn, vstdate, vsttime: hhmm(r.vsttime),
+      vn: r.vn, hn: r.hn, vstdate, vsttime: hhmm(r.vsttime), start_time: fromScreen ? hhmm(nurseVal) : hhmm(r.vsttime),
       depcode: r.main_dep, department: r.department || (r.main_dep ? `(${r.main_dep})` : '-'),
       ptname: (r.ptname || '').trim(),
-      nurse_time: hhmm(nurseVal), nurse_src: nurseQ ? 'รับคิวห้องตรวจ' : null, doctor_time: hhmm(r.doctor_time), drug_time: hhmm(drugVal), drug_src: di >= 0 ? drugs[di].short : null, no_drug: noDrug,
+      nurse_time: hhmm(nurseVal), nurse_src: nurseSrc, doctor_time: hhmm(r.doctor_time), drug_time: hhmm(drugVal), drug_src: di >= 0 ? drugs[di].short : null, no_drug: noDrug,
       // ตัวเลขเล็กใต้เวลา = ระยะเวลาของแต่ละช่วง
       //   ซักประวัติ = มาถึง -> เริ่มซักประวัติ
       //   แพทย์      = ซักประวัติเสร็จ -> แพทย์เริ่มตรวจ (ไม่มีเวลาเสร็จ ใช้เวลาเริ่มซักประวัติ / มาถึง)
@@ -264,11 +324,11 @@ async function visits(run, { start, end, dep, appt }) {
         const sd = span(firstOf(tnE, tn, t0), td);
         const sr = span(firstOf(tdE, td, tnE, tn, t0), tr);
         return {
-          wait_nurse: diff(tn), wait_doctor: sd.min, wait_drug: noDrug ? 0 : sr.min,
+          wait_nurse: fromScreen ? null : diff(tn), wait_doctor: sd.min, wait_drug: noDrug ? 0 : sr.min,
           doctor_from: tnE !== null ? 'ซักประวัติเสร็จ' : tn !== null ? 'เริ่มซักประวัติ' : 'มาถึง',
           drug_from: tdE !== null ? 'แพทย์ตรวจเสร็จ' : td !== null ? 'แพทย์เริ่มตรวจ' : tnE !== null ? 'ซักประวัติเสร็จ' : tn !== null ? 'เริ่มซักประวัติ' : 'มาถึง',
           doctor_overlap: sd.overlap, drug_overlap: sr.overlap,
-          nurse_end: hhmm(r.nurse_end), doctor_end: hhmm(r.doctor_end),
+          nurse_end: hhmm(nurseEnd), doctor_end: hhmm(r.doctor_end),
         };
       })(),
       total_min: total, complete: tr !== null || noDrug, over: total !== null && total > OVER_LIMIT_MIN,
@@ -288,13 +348,14 @@ async function visits(run, { start, end, dep, appt }) {
     avg_drug: avg(items.map((x) => (x.no_drug ? null : x.wait_drug))),
     avg_total: avg(items.map((x) => x.total_min)),
     over_count: items.filter((x) => x.over).length,
+    no_start: items.filter((x) => !x.start_time).length,
   });
   const byDep = [...groups.values()]
     .map((g) => ({ depcode: g.depcode, department: g.department, ...summarize(g.items) }))
     .sort((a, b) => b.count - a.count);
 
   return {
-    rows: list,
+    rows: list, fromScreen, noInv, invCut: noInv ? countInvest(cutDep ? invCut.filter((x) => x.depcode === cutDep) : invCut) : null,
     summary: { overall: summarize(list), byDep },
     limitMinutes: OVER_LIMIT_MIN,
     truncated: rows.length >= MAX_ROWS,
@@ -303,14 +364,14 @@ async function visits(run, { start, end, dep, appt }) {
   };
 }
 
-async function dashboard(run, { start, end, dep, appt }) {
-  const data = await visits(run, { start, end, dep: '', appt });
+async function dashboard(run, { start, end, dep, appt, fromScreen, noInv }) {
   dep = checkDep(dep);
+  const data = await visits(run, { start, end, dep: '', appt, fromScreen, noInv, cutDep: dep });
   const rows = dep ? data.rows.filter((r) => r.depcode === dep) : data.rows;
   // ต่อชั่วโมง: แยก ไม่เกิน 2 ชม. / เกิน 2 ชม. / ยังไม่มีระยะเวลารวม
   const hourly = Array.from({ length: 24 }, (_, h) => ({ hour: h, count: 0, ok: 0, over: 0, unknown: 0 }));
   for (const r of rows) {
-    const h = r.vsttime ? Number(r.vsttime.slice(0, 2)) : NaN;
+    const h = r.start_time ? Number(r.start_time.slice(0, 2)) : NaN;
     if (h >= 0 && h < 24) {
       const b = hourly[h];
       b.count++;
@@ -320,6 +381,7 @@ async function dashboard(run, { start, end, dep, appt }) {
   const byDate = new Map();
   for (const r of rows) byDate.set(r.vstdate, (byDate.get(r.vstdate) || 0) + 1);
   return {
+    fromScreen: data.fromScreen, noInv: data.noInv, invCut: data.invCut,
     byDep: data.summary.byDep,
     overall: data.summary.overall,
     selected: dep ? data.summary.byDep.find((d) => d.depcode === dep) || null : null,

@@ -7,6 +7,7 @@ const db = require('./server/db');
 const Q = require('./server/queries');
 const IPD = require('./server/ipd');
 const NCD = require('./server/ncd');
+const MON = require('./server/monitor');
 
 const PORT = 3502;
 const SESSION_HOURS = 12;
@@ -142,6 +143,7 @@ app.post('/api/config', wrap(async (req, res) => {
   config.save({ ...config.load(), db: d, hospcode, apiToken });
   db.reset();
   Q.resetDetection();
+  MON.resetDetection();
   infoCache = { key: '', at: 0, data: null };
   res.json({ ok: true, message: 'บันทึกข้อมูลการเชื่อมต่อเรียบร้อย' });
 }));
@@ -207,8 +209,11 @@ const ACTIONS = {
   // NCD ปี 70
   ncd_kpi: NCD.kpi, ncd_settings_get: NCD.settingsGet,
   ncd_settings_save: NCD.settingsSave, // ต้องเข้าสู่ระบบ
+  // มอนิเตอร์ OPD 2 ชม. (เรียลไทม์)
+  mon_live: MON.live, mon_board: MON.board, mon_journey: MON.journey, mon_settings_get: MON.settingsGet,
+  mon_settings_save: MON.settingsSave, mon_delay_list: MON.delayList, mon_delay_save: MON.delaySave, mon_nudge: MON.nudge, // บันทึก ต้องเข้าสู่ระบบ
 };
-const LOGIN_ONLY = new Set(['excluded_set', 'ipd_manual_save', 'ipd_targets_save', 'ncd_settings_save']);
+const LOGIN_ONLY = new Set(['excluded_set', 'ipd_manual_save', 'ipd_targets_save', 'ncd_settings_save', 'mon_settings_save', 'mon_delay_save', 'mon_nudge']);
 
 app.get('/api/x/:payload', wrap(async (req, res) => {
   const cfg = config.load();
@@ -226,7 +231,8 @@ app.get('/api/x/:payload', wrap(async (req, res) => {
   if (!fn) return res.status(404).json({ ok: false, message: 'ไม่พบ API' });
   const run = runnerFor(getSession(req));
   if (LOGIN_ONLY.has(req0.a) && !getSession(req)) return res.status(401).json({ ok: false, message: 'กรุณาเข้าสู่ระบบ' });
-  const data = await fn(run, req0.p || {});
+  const session = getSession(req);
+  const data = await fn(run, req0.p || {}, { user: session ? session.user : null });
   res.set('Cache-Control', 'no-store');
   res.json({ ok: true, data });
 }));
@@ -241,6 +247,8 @@ app.get('/settings', (req, res) => res.sendFile(path.join(PUB, 'settings.html'))
 app.get('/index', (req, res) => res.sendFile(path.join(PUB, 'index.html')));
 app.get('/ipd', (req, res) => res.sendFile(path.join(PUB, 'ipd.html')));
 app.get('/ncd', (req, res) => res.sendFile(path.join(PUB, 'ncd.html')));
+app.get('/monitor', (req, res) => res.sendFile(path.join(PUB, 'monitor.html')));
+app.get('/board', (req, res) => res.sendFile(path.join(PUB, 'board.html')));
 app.use(express.static(PUB, { index: false }));
 
 app.listen(PORT, () => console.log(`Service OPD running at http://localhost:${PORT}`));

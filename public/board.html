@@ -1,0 +1,58 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>จอสถานะผู้ป่วย OPD · Service Hospital</title>
+  <link rel="stylesheet" href="/css/style.css">
+</head>
+<body class="board-body">
+  <header class="bd-head">
+    <div><h1>สถานะการรับบริการผู้ป่วยนอก</h1><p id="bdHosp">ตรวจสอบลำดับและจุดที่ท่านกำลังรอได้จากหน้าจอนี้</p></div>
+    <div class="bd-clock"><b id="bdClock">--:--</b><small id="bdDate"></small></div>
+  </header>
+  <main class="bd-grid" id="bdGrid"><div class="bd-empty">กำลังโหลด...</div></main>
+  <footer class="bd-foot">
+    <span>💊 <b>พร้อมรับยา</b> = กรุณารอเรียกชื่อที่ห้องยา</span>
+    <span>💳 = กรุณาติดต่อชำระเงิน / ตรวจสอบสิทธิ์</span>
+    <span>ชื่อแสดงแบบย่อเพื่อความเป็นส่วนตัว · ข้อมูลอัปเดตอัตโนมัติ <span id="bdUpd"></span></span>
+    <button type="button" id="bdFull" class="bd-btn">⛶ เต็มจอ</button>
+  </footer>
+  <script src="/vendor/crypto-js.js"></script>
+  <script src="/js/api.js"></script>
+  <script>
+  (function () {
+    if (!API.S.session || !API.S.token) { location.href = '/'; return; }
+    const $ = (id) => document.getElementById(id);
+    const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+    const ICON = { screen: '📝', doctor: '🩺', lab: '🧪', rx: '💊', finance: '💳', other: '🏥' };
+    function clock() {
+      const d = new Date();
+      $('bdClock').textContent = d.toLocaleTimeString('th-TH', { hour: '2-digit', minute: '2-digit' });
+      $('bdDate').textContent = d.toLocaleDateString('th-TH', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' });
+    }
+    API.get('/api/info').then((i) => { if (i.hospname) $('bdHosp').textContent = i.hospname + ' · ตรวจสอบลำดับและจุดที่ท่านกำลังรอได้จากหน้าจอนี้'; }).catch(() => {});
+    async function load() {
+      try {
+        const d = await API.data('mon_board', {});
+        $('bdUpd').textContent = 'ล่าสุด ' + d.now + ' น.';
+        $('bdGrid').innerHTML = d.groups.length ? d.groups.map((g) => `
+          <section class="bd-col bd-${g.key}">
+            <h2>${ICON[g.key] || ''} ${esc(g.label)} <span>${g.items.length}</span></h2>
+            <ol>${g.items.map((x) => `<li class="${x.ready ? 'ready' : ''}">
+              <b class="bd-q">${x.q !== null && x.q !== undefined ? esc(x.q) : '–'}</b>
+              <span class="bd-name">${esc(x.name)}</span>
+              <span class="bd-st">${x.ready ? '💊 พร้อมรับยา' : x.pay ? '💳 ' + esc(x.status) : esc(x.status)}</span></li>`).join('')}</ol>
+          </section>`).join('') : '<div class="bd-empty">ขณะนี้ไม่มีผู้ป่วยรอรับบริการ</div>';
+      } catch (e) {
+        if (e.status === 401 || e.status === 403) { location.href = '/'; return; }
+        $('bdUpd').textContent = '(เชื่อมต่อไม่ได้ ลองใหม่อัตโนมัติ)';
+      }
+    }
+    $('bdFull').onclick = () => (document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen());
+    clock(); setInterval(clock, 10000);
+    load(); setInterval(load, 30000);
+  })();
+  </script>
+</body>
+</html>

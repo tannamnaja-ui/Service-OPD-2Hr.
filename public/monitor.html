@@ -1,0 +1,263 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>OPD SLA Monitor · Service Hospital</title>
+  <link rel="stylesheet" href="/css/style.css">
+</head>
+<body>
+  <div class="app">
+    <aside class="sidebar">
+      <div class="side-brand">
+        <div class="brand-icon">🚦</div>
+        <div><b>OPD SLA Monitor</b><small>เป้าหมาย 2 ชั่วโมง · เรียลไทม์</small></div>
+      </div>
+      <nav class="menu">
+        <a href="/index" class="menu-home"><span class="ico">🏠</span>หน้าแรก</a>
+        <div class="menu-head">OPD 2 ชม. / ER</div>
+        <a href="/index#dashboard"><span class="ico">📊</span>แดชบอร์ดการมารับบริการ</a>
+        <a href="/index#visits"><span class="ico">📋</span>ข้อมูลผู้มารับบริการ</a>
+        <a href="/index#er"><span class="ico">🚑</span>ห้องฉุกเฉิน (ER)</a>
+        <div class="menu-head">มอนิเตอร์ SLA (เรียลไทม์)</div>
+        <a href="#command" data-view="command"><span class="ico">🧭</span>ผู้บริหาร / หัวหน้างาน</a>
+        <a href="#staff" data-view="staff"><span class="ico">🚦</span>คิวปฏิบัติการ (เจ้าหน้าที่) <span class="badge red m-nav-badge hidden" id="navAlert">0</span></a>
+        <a href="#reasons" data-view="reasons"><span class="ico">📝</span>สาเหตุความล่าช้า (CQI) <span class="badge red m-nav-badge hidden" id="navUntag">0</span></a>
+        <a href="/board" target="_blank" rel="noopener"><span class="ico">📺</span>จอสถานะผู้ป่วย ↗</a>
+        <a href="#settings" data-view="settings"><span class="ico">⚙</span>ตั้งค่าเกณฑ์ SLA</a>
+      </nav>
+      <div class="side-foot">
+        <div class="user-chip"><div class="avatar" id="avatar">?</div><div><b id="userName">-</b><small id="userKind"></small></div></div>
+        <button id="btnLogout" class="btn btn-ghost btn-block btn-sm">ออกจากระบบ</button>
+      </div>
+    </aside>
+
+    <main class="main">
+      <div class="page-head">
+        <div><h2 id="pageTitle">ผู้บริหาร / หัวหน้างาน</h2><p id="pageSub">กำลังโหลด...</p></div>
+        <div class="head-actions">
+          <button type="button" class="btn btn-light" id="btnSound" title="เสียงเตือนเมื่อมีเคสถึงระดับ 2 / 3">🔔 เสียงเตือน: เปิด</button>
+          <button type="button" class="btn btn-light" id="btnNotify" title="แจ้งเตือนบนหน้าจอคอมพิวเตอร์ (Windows) แม้ไม่ได้เปิดหน้านี้อยู่">🖥 แจ้งเตือน Windows</button>
+          <button type="button" class="btn btn-light" id="btnRefresh">⟳ รีเฟรช</button>
+          <button type="button" class="btn btn-light" id="btnAbout">ℹ About · คิดจากอะไร</button>
+        </div>
+      </div>
+      <div id="alert" class="alert"></div>
+
+      <!-- 1) ผู้บริหาร / หัวหน้างาน -->
+      <section id="view-command">
+        <div class="kpis m-kpis" id="cmdKpis"></div>
+        <div class="card m-bandcard">
+          <div class="card-title">ผู้ป่วยที่อยู่ในระบบขณะนี้ แยกตามสี (เทียบเพดาน SLA ของกลุ่มตัวเอง)</div>
+          <div class="m-bandbar" id="bandBar"></div>
+          <div class="seglegend" id="bandLegend"></div>
+        </div>
+        <div class="card">
+          <div class="card-title">แผงคอขวดรายจุดบริการ (เรียงตามลำดับการรับบริการ)</div>
+          <div class="card-sub">แต่ละการ์ด: จำนวนคนที่รออยู่ตอนนี้ · เวลารอเฉลี่ยที่จุดนี้ · เคสส้ม / แดงที่ค้าง · การ์ดที่ค้างนานที่สุดจะกระพริบ · คลิกการ์ดเพื่อดูรายชื่อ</div>
+          <div class="m-flow" id="flowCards"></div>
+        </div>
+        <div class="grid-2" style="margin-top:16px">
+          <div class="card">
+            <div class="card-title">ปริมาณผู้ป่วย กับ เวลารวมเฉลี่ย รายชั่วโมง (ตามเวลามาถึง)</div>
+            <div class="card-sub">ใช้ดูช่วง Peak เพื่อวางแผนจัดเวร · ชั่วโมงเดียวกันอยู่แนวเดียวกันทั้ง 2 กราฟ</div>
+            <div class="m-hchart-label">จำนวนผู้ป่วยที่มาถึง <span class="seglegend inline"><span><i class="sg-ok"></i>จบใน SLA / ยังไม่เกิน</span><span><i class="sg-bad"></i>เกิน SLA</span></span></div>
+            <div class="m-hchart" id="hourCount"></div>
+            <div class="m-hchart-label">เวลารวมเฉลี่ยต่อคน (นาที) <span class="muted">· เส้นประ = 120 นาที</span></div>
+            <div class="m-hchart" id="hourAvg"></div>
+            <div class="m-haxis" id="hourAxis"></div>
+          </div>
+          <div class="card">
+            <div class="card-title">เวลาเป้าหมายรายจุดบริการ (Sub-timer) วันนี้</div>
+            <div class="card-sub">หาว่าจุดไหนคือต้นเหตุที่ทำให้เกินเพดาน · “ต้นเหตุ” = จำนวนเคสเกิน SLA ที่จุดนี้เกินเป้าหมายมากที่สุด</div>
+            <div class="table-wrap m-short"><table>
+              <thead><tr><th>จุดบริการ</th><th class="num">เป้าหมาย</th><th class="num">แจ้งเตือน</th><th class="num">เฉลี่ย</th><th class="num">ทันเป้า</th><th class="num">เกินเกณฑ์เตือน</th><th class="num">ต้นเหตุ</th></tr></thead>
+              <tbody id="segBody"></tbody>
+            </table></div>
+          </div>
+        </div>
+        <div class="grid-2" style="margin-top:16px">
+          <div class="card">
+            <div class="card-title">อันดับคลินิก / แผนกที่เกิน SLA มากที่สุด (วันนี้)</div>
+            <div class="card-sub">ตามจุดบริการหลัก (main_dep) · สาเหตุหลักจากที่เจ้าหน้าที่บันทึก · จุดต้นเหตุจาก sub-timer</div>
+            <div class="table-wrap m-short"><table>
+              <thead><tr><th>#</th><th>คลินิก / แผนก</th><th class="num">ทั้งหมด</th><th class="num">เกิน SLA</th><th class="num">%</th><th class="num">เวลาเฉลี่ย</th><th>จุดต้นเหตุ</th><th>สาเหตุหลักที่บันทึก</th></tr></thead>
+              <tbody id="clinicBody"></tbody>
+            </table></div>
+          </div>
+          <div class="card">
+            <div class="card-title">แยกตามเส้นทางการรับบริการ (Care Pathway)</div>
+            <div class="card-sub">ระบบจัดกลุ่มให้อัตโนมัติ และปรับกลุ่มทันทีเมื่อมีสั่ง Lab / X-ray หรือส่งพบแพทย์แผนกอื่นเพิ่ม</div>
+            <div class="table-wrap m-short"><table>
+              <thead><tr><th>กลุ่ม</th><th class="num">เพดาน SLA</th><th class="num">วันนี้</th><th class="num">อยู่ในระบบ</th><th class="num">จบแล้ว</th><th class="num">จบใน SLA</th><th class="num">เวลาเฉลี่ย</th></tr></thead>
+              <tbody id="pathBody"></tbody>
+            </table></div>
+          </div>
+        </div>
+        <div class="card" style="margin-top:16px">
+          <div class="card-title">ภาระงานรายห้อง (ตอนนี้)</div>
+          <div class="card-sub">ห้องที่มีเคสส้ม / แดงขึ้นก่อน · คลิกเพื่อดูรายชื่อในห้องนั้น</div>
+          <div class="table-wrap m-short"><table>
+            <thead><tr><th>ห้อง (cur_dep)</th><th>ขั้นตอน</th><th class="num">รออยู่</th><th class="num">รอเฉลี่ย (นาที)</th><th class="num">ส้ม</th><th class="num">แดง</th></tr></thead>
+            <tbody id="roomBody"></tbody>
+          </table></div>
+        </div>
+      </section>
+
+      <!-- 2) เจ้าหน้าที่ / คิวปฏิบัติการ -->
+      <section id="view-staff" class="hidden">
+        <div class="card m-filterbar">
+          <div class="f"><label for="fFlow">จุดบริการของฉัน</label><select id="fFlow"><option value="">ทุกจุด</option></select></div>
+          <div class="f grow"><label for="fRoom">ห้อง</label><select id="fRoom"><option value="">ทุกห้อง</option></select></div>
+          <div class="f"><label>แสดง</label>
+            <div class="seg-tabs" id="fBand">
+              <button type="button" class="on" data-b="">ทั้งหมด</button>
+              <button type="button" data-b="risk">ส้ม + แดง</button>
+              <button type="button" data-b="red">แดง</button>
+              <button type="button" data-b="alert">มีแจ้งเตือน</button>
+            </div>
+          </div>
+          <div class="f grow"><label for="fSearch">ค้นหา</label><input id="fSearch" placeholder="HN / เลขคิว / ชื่อผู้ป่วย"></div>
+        </div>
+        <div id="nudgeBanner" class="m-nudges hidden"></div>
+        <div class="card">
+          <div class="toolbar">
+            <div class="toolbar-left"><b id="staffCount">0 ราย</b> <span class="muted" id="staffNote"></span></div>
+            <div class="seglegend" id="staffLegend"></div>
+          </div>
+          <div class="table-wrap m-staff-wrap"><table class="m-staff">
+            <thead><tr><th>สถานะเวลา (SLA)</th><th>ผู้ป่วย</th><th>กลุ่ม</th><th>ตำแหน่งปัจจุบัน</th><th>แจ้งเตือน / สิ่งที่ควรทำ</th><th class="c">ดำเนินการด่วน</th></tr></thead>
+            <tbody id="staffBody"><tr><td colspan="6" class="empty">กำลังโหลด...</td></tr></tbody>
+          </table></div>
+        </div>
+        <div class="card">
+          <div class="card-title">⛔ เคสเกิน SLA ที่จบแล้ววันนี้ — ต้องระบุสาเหตุ (1 คลิก) <span class="badge red" id="breachCount">0</span></div>
+          <div class="card-sub">เลือกสาเหตุได้ทันทีจากช่องในตาราง · ระบบระบุ “จุดที่ต้องระบุสาเหตุ” = จุดที่ใช้เวลาเกินเป้าหมายมากที่สุดของเคสนั้น · ข้อมูลนี้ใช้สรุปประชุม CQI รายสัปดาห์</div>
+          <div class="table-wrap m-short"><table>
+            <thead><tr><th>HN</th><th>ชื่อ-สกุล</th><th>กลุ่ม</th><th class="c">มาถึง → จบ</th><th class="num">ใช้เวลา / เพดาน</th><th>จุดที่ต้องระบุสาเหตุ</th><th>สาเหตุ</th><th class="c"></th></tr></thead>
+            <tbody id="breachBody"></tbody>
+          </table></div>
+        </div>
+        <details class="card m-details">
+          <summary>🕓 ค้างในระบบนานผิดปกติ (เกิน <span id="staleMinLbl">300</span> นาที) — น่าจะกลับไปแล้วแต่ยังไม่ปิดสถานะใน HOSxP <span class="badge gray" id="staleCount">0</span></summary>
+          <p class="card-sub">ไม่นำมาแจ้งเตือน เพื่อลดการเตือนหลอก · <b>ไม่ควรกดปิด visit ให้เวลาดูสวย</b> ควรตรวจสอบว่าผู้ป่วยได้รับบริการครบจริงแล้วปิดสถานะให้ตรงความจริง</p>
+          <div class="table-wrap m-short"><table>
+            <thead><tr><th>HN</th><th>ชื่อ-สกุล</th><th class="c">มาถึง</th><th class="num">อยู่ในระบบ (นาที)</th><th>ค้างที่</th><th>สถานะ HOSxP</th><th class="c"></th></tr></thead>
+            <tbody id="staleBody"></tbody>
+          </table></div>
+        </details>
+        <details class="card m-details">
+          <summary>🩺 กรณีพิเศษ P5 (ไตเทียม / เคมีบำบัด / ผ่าตัด / ห้องคลอด) — ไม่ใช้เกณฑ์ 2 ชม. <span class="badge gray" id="specialCount">0</span></summary>
+          <div class="table-wrap m-short"><table>
+            <thead><tr><th>HN</th><th>ชื่อ-สกุล</th><th>จุดบริการหลัก</th><th class="c">มาถึง</th><th class="num">อยู่ในระบบ (นาที)</th><th>ตอนนี้อยู่ที่</th></tr></thead>
+            <tbody id="specialBody"></tbody>
+          </table></div>
+        </details>
+      </section>
+
+      <!-- 3) สาเหตุความล่าช้า -->
+      <section id="view-reasons" class="hidden">
+        <div class="card filters" style="margin-bottom:16px">
+          <div class="f"><label for="rStart">วันที่เริ่มต้น</label><input type="date" id="rStart"></div>
+          <div class="f"><label for="rEnd">วันที่สิ้นสุด</label><input type="date" id="rEnd"></div>
+          <div class="f" style="min-width:auto"><label>ช่วงด่วน</label>
+            <div class="seg-tabs" id="rQuick"><button type="button" data-q="today">วันนี้</button><button type="button" data-q="week" class="on">สัปดาห์นี้</button><button type="button" data-q="last">สัปดาห์ก่อน</button><button type="button" data-q="month">เดือนนี้</button></div>
+          </div>
+          <div class="f" style="min-width:auto"><button id="btnReasons" class="btn btn-primary">🔍 แสดงข้อมูล</button></div>
+        </div>
+        <div class="kpis" id="rKpis"></div>
+        <div class="grid-2">
+          <div class="card"><div class="card-title">สาเหตุที่บันทึก</div><div class="card-sub">นับจากเคสที่ระบุสาเหตุแล้ว</div><div class="hbars" id="rByReason"></div></div>
+          <div class="card"><div class="card-title">จุดต้นเหตุ (จาก sub-timer)</div><div class="card-sub">จุดที่ใช้เวลาเกินเป้าหมายมากที่สุดของแต่ละเคส · คำนวณอัตโนมัติ ไม่ต้องบันทึก</div><div class="hbars" id="rByStation"></div></div>
+        </div>
+        <div class="card" style="margin-top:16px">
+          <div class="card-title">สรุปรายสัปดาห์ (สำหรับประชุม CQI)</div>
+          <div class="table-wrap m-short"><table>
+            <thead><tr><th>สัปดาห์ (เริ่มวันจันทร์)</th><th class="num">เกิน SLA</th><th class="num">ระบุสาเหตุแล้ว</th><th>สาเหตุ 3 อันดับแรก</th></tr></thead>
+            <tbody id="rWeekBody"></tbody>
+          </table></div>
+        </div>
+        <div class="card">
+          <div class="toolbar">
+            <div class="toolbar-left">
+              <input class="search" id="rSearch" placeholder="ค้นหา HN / ชื่อ / คลินิก">
+              <label class="check-over"><input type="checkbox" id="rOnlyUntag" checked> แสดงเฉพาะที่ยังไม่ระบุสาเหตุ</label>
+            </div>
+            <button type="button" class="btn btn-light btn-sm" id="btnCsv">⬇ ส่งออก CSV</button>
+          </div>
+          <div class="table-wrap"><table>
+            <thead><tr><th>วันที่</th><th>HN</th><th>ชื่อ-สกุล</th><th>คลินิก</th><th>กลุ่ม</th><th class="num">ใช้เวลา / เพดาน</th><th>จุดต้นเหตุ</th><th>สาเหตุ</th><th class="c"></th></tr></thead>
+            <tbody id="rBody"><tr><td colspan="9" class="empty">กด “แสดงข้อมูล”</td></tr></tbody>
+          </table></div>
+        </div>
+      </section>
+
+      <!-- 4) ตั้งค่า -->
+      <section id="view-settings" class="hidden">
+        <div class="card">
+          <div class="card-title">เพดานเวลา SLA และเกณฑ์สี แยกตามเส้นทางการรับบริการ (นาที)</div>
+          <div class="card-sub">เขียว = ไม่เกินค่า “เหลืองเมื่อเกิน” · เหลือง = เกินค่านั้น · ส้ม = ถึงค่า “ส้มตั้งแต่” · แดง = ถึงเพดาน SLA</div>
+          <div class="table-wrap m-short"><table>
+            <thead><tr><th>กลุ่ม</th><th>เงื่อนไข</th><th class="num">เหลืองเมื่อเกิน</th><th class="num">ส้มตั้งแต่</th><th class="num">เพดาน SLA (แดง)</th></tr></thead>
+            <tbody id="setPaths"></tbody>
+          </table></div>
+        </div>
+        <div class="card">
+          <div class="card-title">เวลาเป้าหมายรายจุดบริการ (Sub-timer)</div>
+          <div class="card-sub">“แจ้งเตือนคอขวด” = ค้างที่จุดนี้เกินกี่นาทีจึงขึ้นเตือนระดับ 1 ที่จอของจุดนั้น</div>
+          <div class="table-wrap m-short"><table>
+            <thead><tr><th>จุดบริการ</th><th>นับจาก → ถึง</th><th class="num">เป้าหมาย ≤</th><th class="num">แจ้งเตือนคอขวด &gt;</th></tr></thead>
+            <tbody id="setStations"></tbody>
+          </table></div>
+        </div>
+        <div class="card">
+          <div class="card-title">การแจ้งเตือนและอื่น ๆ</div>
+          <div class="ef-grid m-setgrid">
+            <div class="f"><label for="sL1">ระดับ 1 เฝ้าระวัง (% ของเพดาน)</label><input type="number" id="sL1" min="10" max="99"></div>
+            <div class="f"><label for="sL2">ระดับ 2 Critical Rescue (% ของเพดาน)</label><input type="number" id="sL2" min="10" max="99"></div>
+            <div class="f"><label for="sTarget">เป้าหมายจบใน SLA (%)</label><input type="number" id="sTarget" min="1" max="100"></div>
+            <div class="f"><label for="sStale">ถือว่า “ค้างในระบบผิดปกติ” เมื่อเกิน (นาที)</label><input type="number" id="sStale" min="60" max="1440"></div>
+            <div class="f"><label for="sRefresh">ดึงข้อมูลใหม่ทุก (วินาที)</label><input type="number" id="sRefresh" min="15" max="3600"></div>
+            <div class="f"><label><input type="checkbox" id="sLunch" style="width:auto"> หยุดนาฬิกาช่วงพักเที่ยง</label>
+              <div class="row"><input type="time" id="sLunchFrom"><input type="time" id="sLunchTo"></div>
+              <div class="hint">เฉพาะเคสที่ยังไม่ได้เข้าพบแพทย์ก่อนพักเที่ยง (เคสที่ข้ามช่วงพักจะมีป้าย “ข้ามพักเที่ยง”)</div></div>
+          </div>
+        </div>
+        <div class="entry-actions">
+          <button type="button" class="btn btn-primary" id="btnSaveSet">💾 บันทึกการตั้งค่า</button>
+          <button type="button" class="btn btn-ghost" id="btnDefaultSet">คืนค่าเริ่มต้น</button>
+          <span class="entry-msg" id="setMsg"></span>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <!-- ไทม์ไลน์ผู้ป่วย -->
+  <div class="modal" id="jModal" aria-hidden="true">
+    <div class="modal-box" role="dialog" aria-labelledby="jTitle">
+      <div class="modal-head"><h3 id="jTitle">🕒 ไทม์ไลน์ผู้ป่วย</h3><button type="button" class="modal-x" data-close title="ปิด">×</button></div>
+      <div class="modal-body" id="jBody"></div>
+    </div>
+  </div>
+  <!-- บันทึกสาเหตุ / ขอเร่งคิว -->
+  <div class="modal" id="fModal" aria-hidden="true">
+    <div class="modal-box" role="dialog" aria-labelledby="fTitle" style="max-width:560px">
+      <div class="modal-head"><h3 id="fTitle">📝 บันทึกสาเหตุความล่าช้า</h3><button type="button" class="modal-x" data-close title="ปิด">×</button></div>
+      <div class="modal-body" id="fBody"></div>
+    </div>
+  </div>
+  <!-- About -->
+  <div class="modal" id="aboutModal" aria-hidden="true">
+    <div class="modal-box" role="dialog" aria-labelledby="aboutTitle">
+      <div class="modal-head"><h3 id="aboutTitle">ℹ About · OPD SLA Monitor คิดจากอะไร</h3><button type="button" class="modal-x" data-close title="ปิด">×</button></div>
+      <div class="modal-body" id="aboutBody"></div>
+    </div>
+  </div>
+  <div class="m-toasts" id="toasts" aria-live="polite"></div>
+  <div class="tip" id="tip"></div>
+
+  <script src="/vendor/crypto-js.js"></script>
+  <script src="/js/api.js"></script>
+  <script src="/js/monitor.js"></script>
+</body>
+</html>

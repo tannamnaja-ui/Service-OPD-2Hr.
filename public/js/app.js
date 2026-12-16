@@ -143,11 +143,11 @@
   $('dStart').value = $('dEnd').value = today();
   let depKey = '';
   async function loadDeps() {
-    const appt = $('onlyAppt').checked;
-    const key = $('dStart').value + '|' + $('dEnd').value + '|' + appt;
+    const appt = $('onlyAppt').checked, noInv = $('noInv').checked;
+    const key = [$('dStart').value, $('dEnd').value, appt, noInv].join('|');
     if (key === depKey) return;
     depKey = key;
-    combo.set(await API.data('deps', { start: $('dStart').value, end: $('dEnd').value, appt }));
+    combo.set(await API.data('deps', { start: $('dStart').value, end: $('dEnd').value, appt, noInv }));
   }
   ['dStart', 'dEnd'].forEach((id) => $(id).addEventListener('change', () => {
     if ($('dEnd').value < $('dStart').value) $('dEnd').value = $('dStart').value;
@@ -155,6 +155,11 @@
   }));
   $('btnSearch').onclick = () => { depKey = ''; load(); };
   $('onlyAppt').addEventListener('change', load);
+  $('fromScreen').addEventListener('change', load);
+  $('noInv').addEventListener('change', load);
+  // จำนวนที่ตัดออก (1 คนมีได้หลายอย่าง ยอดย่อยรวมกันจึงเกินยอดรวมได้)
+  const invText = (c) => `ตัดคนที่มี investigation ออก ${num(c.total)} ราย (Lab ${num(c.lab)} · X-ray/CT/Ultrasound ${num(c.xray)} · หัตถการ ${num(c.proc)})`;
+  const showCut = (d) => { if (d.invCut) $('pageSub').textContent += ' · ' + invText(d.invCut); };
 
   let seq = 0, exN = 0;
   async function load() {
@@ -174,16 +179,18 @@
       }
       await loadDeps();
       const appt = $('onlyAppt').checked;
-      const p = { start, end, dep: combo.value, appt };
+      const fromScreen = $('fromScreen').checked; // ไม่ใช้เวลาเปิด visit เริ่มนับที่ซักประวัติ
+      const noInv = $('noInv').checked;
+      const p = { start, end, dep: combo.value, appt, fromScreen, noInv };
       const range = start === end ? thDate(start) : `${thDate(start)} – ${thDate(end)}`;
-      const depName = (combo.value ? combo.label(combo.cur()) : 'ทุกจุดบริการ') + (appt ? ' · เฉพาะผู้ป่วยนัด' : ' · ผู้ป่วยทั้งหมด') + (exN ? ` · ไม่นับ ${num(exN)} ห้อง` : '');
+      const depName = (combo.value ? combo.label(combo.cur()) : 'ทุกจุดบริการ') + (appt ? ' · เฉพาะผู้ป่วยนัด' : ' · ผู้ป่วยทั้งหมด') + (fromScreen ? ' · เริ่มนับจากซักประวัติ' : '') + (exN ? ` · ไม่นับ ${num(exN)} ห้อง` : '');
       $('pageSub').textContent = `${range} · ${depName}`;
       if (view === 'dashboard') {
         const d = await API.data('dashboard', p);
-        if (my === seq) { lastSources = d.sources; lastUsage = d.drugUsage; renderDashboard(d); }
+        if (my === seq) { lastSources = d.sources; lastUsage = d.drugUsage; renderDashboard(d); showCut(d); }
       } else {
         const d = await API.data('visits', p);
-        if (my === seq) { lastSources = d.sources; lastUsage = d.drugUsage; renderVisits(d); }
+        if (my === seq) { lastSources = d.sources; lastUsage = d.drugUsage; renderVisits(d); showCut(d); }
       }
     } catch (e) {
       if (my === seq) API.showAlert(alertEl, e.message, false);
@@ -194,7 +201,12 @@
 
   // ---------- เมนู 1: แดชบอร์ด ----------
   const pctOf = (n, base) => (base ? (Math.round((n / base) * 1000) / 10).toFixed(1) + '%' : '-');
+  // ติ๊ก "ใช้เวลาเริ่มซักประวัติ" = ไม่มีช่วงรอซักประวัติ บอกจำนวนที่ไม่มีจุดเริ่มแทน
+  const avgNote = (d, o) => (d.fromScreen
+    ? `นับจากเริ่มซักประวัติ · แพทย์ ${dur(o.avg_doctor)}${o.no_start ? ` · ไม่มีเวลาซักประวัติที่ใช้ได้ ${num(o.no_start)} ราย` : ''}`
+    : `ซักประวัติ ${dur(o.avg_nurse)} · แพทย์ ${dur(o.avg_doctor)}`);
   function renderDashboard(d) {
+    $('hourBasis').textContent = d.fromScreen ? 'เวลาเริ่มซักประวัติ' : 'เวลาเปิดบริการ';
     const deps = d.byDep;
     const focus = d.selected || d.overall;
     const sorted = [...deps].sort((a, b) => b.count - a.count);
@@ -202,7 +214,7 @@
     const baseNote = `คิด % จาก${d.selected ? 'ผู้รับบริการจุดที่เลือก' : 'ผู้รับบริการทั้งหมด'} ${num(focus.count)} ราย`;
     const kpis = [
       { label: d.selected ? 'ผู้รับบริการ (จุดที่เลือก)' : 'ผู้รับบริการทั้งหมด', value: num(focus.count) + ' ราย', note: d.selected ? `จากทั้งหมด ${num(d.overall.count)} ราย` : `${deps.length} จุดบริการ`, accent: true },
-      { label: 'ระยะเวลาเฉลี่ยรวมต่อคน', value: overVal(focus.avg_total), over: focus.avg_total > LIMIT, note: `ซักประวัติ ${dur(focus.avg_nurse)} · แพทย์ ${dur(focus.avg_doctor)}` },
+      { label: 'ระยะเวลาเฉลี่ยรวมต่อคน', value: overVal(focus.avg_total), over: focus.avg_total > LIMIT, note: avgNote(d, focus) },
       { label: 'ไม่เกิน 2 ชั่วโมง', value: `<span style="color:#1e7b4a">✔ ${num(okN)}</span> ราย <span class="k-pct ok">${pctOf(okN, focus.count)}</span>`, ok: true, note: baseNote },
       { label: 'เกิน 2 ชั่วโมง', value: `<span style="color:var(--danger)">⚠ ${num(focus.over_count)}</span> ราย <span class="k-pct over">${pctOf(focus.over_count, focus.count)}</span>`, overBox: true, note: baseNote },
     ];
@@ -222,7 +234,7 @@
       const withAvg = sorted.filter((x) => x.avg_total !== null).sort((a, b) => b.avg_total - a.avg_total);
       const maxA = Math.max(LIMIT * 1.15, ...withAvg.map((x) => x.avg_total));
       $('chartAvg').innerHTML = withAvg.length ? withAvg.map((x, i) => `<div class="hbar${x.depcode === combo.value ? ' sel' : ''}${x.avg_total > LIMIT ? ' over' : ''}"
-          data-tip="<b>${esc(x.department)}</b>เฉลี่ยรวม ${dur(x.avg_total)}<br>รอซักประวัติ ${dur(x.avg_nurse)} · รอแพทย์ ${dur(x.avg_doctor)}<br>เกิน 2 ชม. ${num(x.over_count)} ราย">
+          data-tip="<b>${esc(x.department)}</b>เฉลี่ยรวม ${dur(x.avg_total)}<br>${d.fromScreen ? '' : `รอซักประวัติ ${dur(x.avg_nurse)} · `}รอแพทย์ ${dur(x.avg_doctor)}<br>เกิน 2 ชม. ${num(x.over_count)} ราย">
         <div class="lbl"><span class="rank">${i + 1}</span>${esc(x.department)}</div>
         <div class="track"><div class="fill" style="width:${(x.avg_total / maxA) * 100}%"></div>
           <div class="limit-line" style="left:${(LIMIT / maxA) * 100}%"></div></div>
@@ -237,7 +249,8 @@
     $('hourSub').textContent = d.selected ? d.selected.department : 'ทุกจุดบริการ';
     $('hourOkSum').textContent = num(sum('ok')) + ' ราย';
     $('hourOverSum').textContent = num(sum('over')) + ' ราย';
-    $('hourUnknown').textContent = sum('unknown') ? `ยังไม่มีระยะเวลารวม ${num(sum('unknown'))} ราย (ไม่แสดงในกราฟ)` : '';
+    const unknown = sum('unknown') + (d.fromScreen ? focus.no_start : 0);
+    $('hourUnknown').textContent = unknown ? `ยังไม่มีระยะเวลารวม ${num(unknown)} ราย (ไม่แสดงในกราฟ)` : '';
     $('chartHour').innerHTML = hours.map((h) => {
       const hh = String(h.hour).padStart(2, '0');
       const pct = h.ok + h.over ? Math.round((h.over / (h.ok + h.over)) * 100) : 0;
@@ -270,6 +283,8 @@
   }
   function renderVisits(d) {
     lastVisits = d;
+    $('view-visits').classList.toggle('from-screen', !!d.fromScreen); // ซ่อนคอลัมน์เวลาเปิดบริการ
+    $('legendNurse').textContent = d.fromScreen ? 'เริ่มนับที่เวลาเริ่มซักประวัติ' : 'ซักประวัติ นับจากมาถึง';
     updateCounts();
     drawRows();
     drawFoot();
@@ -307,9 +322,8 @@
         // ใช้ค่าเฉลี่ยเดียวกับแถวสรุปท้ายตาราง (ทั้งหมด หรือเฉพาะจุดที่เลือก)
         const o = (d.summary && d.summary.overall) || {};
         const avg = o.avg_total ?? avgOf(d.rows.map((r) => r.total_min));
-        const an = o.avg_nurse ?? null, ad = o.avg_doctor ?? null;
         return `<div class="kpi${avg > LIMIT ? ' kpi-over' : ''}"><div class="k-label">ระยะเวลาเฉลี่ยรวมต่อคน</div>
-          <div class="k-value">${overVal(avg)}</div><div class="k-note">ซักประวัติ ${dur(an)} · แพทย์ ${dur(ad)}</div></div>`;
+          <div class="k-value">${overVal(avg)}</div><div class="k-note">${avgNote(d, o)}</div></div>`;
       })() +
       box('kpi-over', 'over', 'เกิน 2 ชั่วโมง', `<span style="color:var(--danger)">⚠ ${num(ov)}</span> ราย <span class="k-pct over">${pctOf(ov, all)}</span>`, pct()) +
       box('kpi-ok', 'ok', 'ไม่เกิน 2 ชั่วโมง', `<span style="color:#1e7b4a">✔ ${num(ok)}</span> ราย <span class="k-pct ok">${pctOf(ok, all)}</span>`, pct());
@@ -344,12 +358,12 @@
     let foot = '';
     const lbl = (combo.value ? `เฉลี่ย ${esc(combo.cur() ? combo.cur().department : '')}` : 'เฉลี่ยทั้งหมด') + (onlyOver ? ' เฉพาะที่เกิน 2 ชม.' : '') + (onlyOk ? ' เฉพาะที่ไม่เกิน 2 ชม.' : '');
     const note = onlyOver || onlyOk ? `${num(s.overall.count)} ราย` : `${num(s.overall.count)} ราย · เกิน 2 ชม. ${num(s.overall.over_count)} ราย`;
-    foot += `<tr class="grand"><td></td><td colspan="5">${lbl} (${note})</td>${avgCells(s.overall)}</tr>`;
+    foot += `<tr class="grand"><td></td><td colspan="${d.fromScreen ? 4 : 5}">${lbl} (${note})</td>${avgCells(s.overall)}</tr>`;
     $('tfoot').innerHTML = s.overall.count ? foot : '';
   }
   // ---------- การเรียง: ค่าเริ่มต้น = วันที่ + เวลาเปิดบริการ น้อยไปมาก · คลิกหัวคอลัมน์เพื่อเปลี่ยน ----------
   const sort = { key: 'visit', dir: 1 };
-  const sortVal = (r, k) => (k === 'visit' ? r.vstdate + ' ' + (r.vsttime || '') : r[k]);
+  const sortVal = (r, k) => (k === 'visit' ? r.vstdate + ' ' + (r.start_time || '99') : r[k]);
   function sortRows(rows) {
     const k = sort.key, dir = sort.dir;
     return [...rows].sort((a, b) => {
@@ -383,7 +397,7 @@
     $('tbody').innerHTML = rows.map((r, i) => `<tr class="${r.over ? 'over' : ''}">
       <td class="c">${i + 1}</td><td>${thDate(r.vstdate)}</td><td class="c">${r.vsttime || '-'}</td><td>${esc(r.hn)}</td>
       <td class="nm" title="${esc(r.ptname)}">${esc(r.ptname)}</td><td>${esc(r.department)}</td>
-      <td class="c">${cellTime(r.nurse_time, r.wait_nurse, r.nurse_src, 'ยังไม่ได้ซักประวัติ', 'มาถึง')}</td><td class="c">${cellTime(r.doctor_time, r.wait_doctor, null, 'ยังไม่ได้พบแพทย์', r.doctor_from, r.doctor_overlap)}</td>
+      <td class="c">${cellTime(r.nurse_time, r.wait_nurse, r.nurse_src, d.fromScreen ? 'ไม่มีเวลาซักประวัติที่ใช้ได้' : 'ยังไม่ได้ซักประวัติ', 'มาถึง')}</td><td class="c">${cellTime(r.doctor_time, r.wait_doctor, null, 'ยังไม่ได้พบแพทย์', r.doctor_from, r.doctor_overlap)}</td>
       <td class="c">${drugCell(r)}</td>
       <td class="num total">${dur(r.total_min)}${r.over ? ' ⚠' : ''}${r.total_min !== null && !r.complete ? ' <span class="badge gray" title="ยังไม่มีเวลาจ่ายยา">ยังไม่ครบ</span>' : ''}</td></tr>`).join('');
   }
@@ -596,9 +610,9 @@
     w.document.write('<p style="font-family:sans-serif;padding:24px">กำลังเตรียมข้อมูล...</p>');
     try {
       btn.disabled = true;
-      const appt = $('onlyAppt').checked;
+      const appt = $('onlyAppt').checked, fromScreen = $('fromScreen').checked, noInv = $('noInv').checked;
       const [d, info] = await Promise.all([
-        API.data('visits', { start, end, dep: combo.value, appt }),
+        API.data('visits', { start, end, dep: combo.value, appt, fromScreen, noInv }),
         API.get('/api/info').catch(() => ({})),
       ]);
       const stat = (rows) => ({
@@ -621,7 +635,7 @@
       const pctN = (n, t) => (t ? (n / t) * 100 : 0);
       const pct = (n, t) => (t ? pctN(n, t).toFixed(1) + '%' : '-');
       const range = start === end ? thDate(start) : `${thDate(start)} – ${thDate(end)}`;
-      const scope = (combo.value ? combo.label(combo.cur()) : 'ทุกจุดบริการ') + (appt ? ' · เฉพาะผู้ป่วยนัด' : ' · ผู้ป่วยทั้งหมด') + (exN ? ` · ไม่นับ ${num(exN)} ห้อง` : '');
+      const scope = (combo.value ? combo.label(combo.cur()) : 'ทุกจุดบริการ') + (appt ? ' · เฉพาะผู้ป่วยนัด' : ' · ผู้ป่วยทั้งหมด') + (fromScreen ? ' · เริ่มนับจากซักประวัติ' : '') + (noInv ? ' · ไม่นับคนที่มี investigation' : '') + (exN ? ` · ไม่นับ ${num(exN)} ห้อง` : '');
       const now = new Date();
       const printed = `${thDate(today())} ${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')} น.`;
       // แถบสัดส่วน เขียว = ไม่เกิน · แดง = เกิน · เทา = ยังไม่ครบขั้นตอน
@@ -713,12 +727,12 @@
 
 <h2><span class="no">3</span>ระยะเวลาเฉลี่ยต่อคน</h2>
 <div class="avgbox${all.avg > LIMIT ? ' bad' : ''}">
-  <div class="main"><small>เฉลี่ยรวมต่อคน (มาถึง → ได้รับยา)</small><b>${all.avg > LIMIT ? '⚠ ' : ''}${dur(all.avg)}</b><small>คิดจาก ${num(all.over + all.ok)} รายที่มีระยะเวลารวม</small></div>
-  <div class="step">รอซักประวัติ<b>${dur(all.nurse)}</b></div>
+  <div class="main"><small>เฉลี่ยรวมต่อคน (${fromScreen ? 'เริ่มซักประวัติ' : 'มาถึง'} → ได้รับยา)</small><b>${all.avg > LIMIT ? '⚠ ' : ''}${dur(all.avg)}</b><small>คิดจาก ${num(all.over + all.ok)} รายที่มีระยะเวลารวม</small></div>
+  <div class="step">รอซักประวัติ<b>${fromScreen ? 'ไม่นับ' : dur(all.nurse)}</b></div>
   <div class="step">รอแพทย์ตรวจ<b>${dur(all.doctor)}</b></div>
   <div class="step">รอรับยา<b>${dur(all.drug)}</b></div>
 </div>
-<p class="note">ไม่นับผู้ป่วยห้องฉุกเฉิน และห้องที่ตั้งค่าเป็น “ห้องที่ไม่นับเวลา”${pending ? ` · ผู้ที่ขั้นตอนยังไม่ครบ ${num(pending)} ราย นับในยอดทั้งหมด แต่ไม่อยู่ในกลุ่มเกิน/ไม่เกิน 2 ชั่วโมง` : ''}${d.truncated ? ' · ข้อมูลเกิน 20,000 รายการ แสดงเฉพาะ 20,000 รายการแรก' : ''}</p>
+<p class="note">${fromScreen ? 'เริ่มนับที่เวลาเริ่มซักประวัติของจุดบริการ ไม่ใช้เวลาเปิด visit · ' : ''}${d.invCut ? invText(d.invCut) + ' · ' : ''}ไม่นับผู้ป่วยห้องฉุกเฉิน และห้องที่ตั้งค่าเป็น “ห้องที่ไม่นับเวลา”${pending ? ` · ผู้ที่ขั้นตอนยังไม่ครบ ${num(pending)} ราย นับในยอดทั้งหมด แต่ไม่อยู่ในกลุ่มเกิน/ไม่เกิน 2 ชั่วโมง` : ''}${d.truncated ? ' · ข้อมูลเกิน 20,000 รายการ แสดงเฉพาะ 20,000 รายการแรก' : ''}</p>
 <div class="foot"><span>ระบบแสดงระยะเวลาของผู้รับบริการ OPD</span><span>พิมพ์เมื่อ ${printed}</span></div>
 </div>
 <script>setTimeout(function(){ print(); }, 400);<\/script>
