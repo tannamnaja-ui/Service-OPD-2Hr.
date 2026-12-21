@@ -115,7 +115,7 @@
   let view = 'dashboard';
   const STAGE_TITLES = { pre: 'ก่อนพบแพทย์', doctor: 'ห้องตรวจแพทย์', post: 'หลังพบแพทย์', rx: 'ห้องจ่ายยา' };
   const isStage = (v) => Object.prototype.hasOwnProperty.call(STAGE_TITLES, v);
-  const TITLES = { dashboard: 'แดชบอร์ดการมารับบริการ', visits: 'แดชบอร์ดข้อมูลผู้มารับบริการ OPD', er: 'ห้องฉุกเฉิน (ER)', ...STAGE_TITLES };
+  const TITLES = { dashboard: 'แดชบอร์ดการมารับบริการ', visits: 'แดชบอร์ดข้อมูลผู้มารับบริการ OPD', er: 'ห้องฉุกเฉิน (ER)', appt: 'รายชื่อผู้ป่วยนัดหมาย', ...STAGE_TITLES };
   function setView(v) {
     view = TITLES[v] ? v : 'dashboard';
     document.querySelectorAll('.menu a').forEach((a) => a.classList.toggle('active', a.dataset.view === view));
@@ -123,8 +123,9 @@
     $('view-visits').classList.toggle('hidden', view !== 'visits');
     $('view-er').classList.toggle('hidden', view !== 'er');
     $('view-stage').classList.toggle('hidden', !isStage(view));
-    // เมนูคิวเรียลไทม์ไม่ใช้ตัวกรองวันที่ / ปุ่มของหน้าย้อนหลัง
-    document.querySelectorAll('.hist-only').forEach((el) => el.classList.toggle('hidden', isStage(view)));
+    $('view-appt').classList.toggle('hidden', view !== 'appt');
+    // เมนูคิวเรียลไทม์ / การนัดหมาย ไม่ใช้ตัวกรองวันที่ / ปุ่มของหน้าย้อนหลัง
+    document.querySelectorAll('.hist-only').forEach((el) => el.classList.toggle('hidden', isStage(view) || view === 'appt'));
     document.querySelectorAll('.stage-only').forEach((el) => el.classList.toggle('hidden', !isStage(view)));
     // จุดบริการ / ผู้ป่วยนัด ใช้เฉพาะเมนู OPD
     document.querySelectorAll('.opd-only').forEach((el) => el.classList.toggle('hidden', view === 'er' || isStage(view)));
@@ -162,6 +163,7 @@
     document.title = 'OPD 2 ชม. / ER · ' + (TITLES[h] || TITLES.dashboard);
     setView(h);
     if (isStage(view)) { $('stageSearch').value = ''; roomCombo.el.classList.remove('open'); loadStages(true); return; }
+    if (view === 'appt') { loadAppt(true); return; }
     load();
   }
   window.addEventListener('hashchange', route);
@@ -238,6 +240,7 @@
     stageRooms = r || {};
     localStorage.setItem(roomKey, JSON.stringify(stageRooms));
     if (stageData) { setStageBadges(); renderStage(); }
+    if (typeof apptData !== 'undefined' && apptData) renderAppt();
   }).catch(() => {});
   const roomCombo = makeCombo('stageRoomCombo', () => {
     const it = roomCombo.cur();
@@ -395,7 +398,7 @@
   stageAbout.addEventListener('click', (e) => { if (e.target === stageAbout || e.target.closest('[data-close]')) closeStageAbout(); });
   document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && stageAbout.classList.contains('show')) closeStageAbout(); });
   // รีเฟรชทุก 1 นาทีเสมอ ไม่ว่าเปิดเมนูไหนอยู่ (ป้ายตัวเลขที่เมนูจึงอัปเดตด้วย) · หยุดชั่วคราวเมื่อซ่อนแท็บ
-  setInterval(() => { if (!document.hidden) loadStages(false); }, STAGE_REFRESH * 1000);
+  setInterval(() => { if (!document.hidden) { loadStages(false); loadAppt(false); } }, STAGE_REFRESH * 1000);
   // นับเวลาต่อและย้ายช่องบนหน้าจอระหว่างรอบรีเฟรช
   setInterval(() => { if (stageData) { setStageBadges(); renderStage(); } }, STAGE_TICK * 1000);
   // กลับมาที่แท็บ: ถ้าข้อมูลเก่าเกิน 1 นาที ดึงใหม่ทันที
@@ -404,6 +407,84 @@
   });
   // โหลดครั้งแรกเพื่อป้ายตัวเลข (ถ้าเปิดมาที่เมนูคิวเลย route() โหลดให้แล้ว)
   if (!isStage(location.hash.slice(1))) loadStages(false);
+
+  // ---------- การนัดหมาย: รายชื่อผู้ป่วยนัด ----------
+  // ห้องตรวจที่เลือกจำไว้ตาม user ที่ login (ใช้ที่เก็บเดียวกับห้องของเมนูคิว · key 'appt')
+  let apptData = null, apptSeq = 0;
+  $('apptDate').value = today();
+  const apptRoom = () => roomOf('appt');
+  const apptCombo = makeCombo('apptRoomCombo', () => {
+    const it = apptCombo.cur();
+    if (it && it.depcode) stageRooms.appt = { code: it.depcode, name: it.department }; else delete stageRooms.appt;
+    localStorage.setItem(roomKey, JSON.stringify(stageRooms));
+    API.data('stage_room_save', { stage: 'appt', code: it ? it.depcode : '', name: it ? it.department : '' })
+      .catch((e) => API.showAlert(alertEl, 'บันทึกห้องที่เลือกไม่สำเร็จ: ' + e.message, false));
+    renderAppt();
+  }, 'ไม่พบห้องตรวจ', 'ทุกห้องตรวจ');
+  apptCombo.init();
+  function apptRooms() {
+    const m = new Map();
+    (apptData ? apptData.rows : []).forEach((r) => {
+      const x = m.get(r.depcode) || { depcode: r.depcode, department: r.department, count: 0 };
+      x.count++; m.set(r.depcode, x);
+    });
+    // ห้องที่จำไว้แต่วันนี้ไม่มีนัด: ยังคงเลือกไว้ (0 ราย) ไม่ล้างค่าที่จำ
+    const saved = stageRooms.appt;
+    if (saved && saved.code && !m.has(saved.code)) m.set(saved.code, { depcode: saved.code, department: saved.name || saved.code, count: 0 });
+    return [...m.values()].filter((x) => x.depcode).sort((a, b) => b.count - a.count || String(a.department).localeCompare(String(b.department), 'th'));
+  }
+  async function loadAppt(show) {
+    const my = ++apptSeq, sec = $('view-appt');
+    if (show) sec.classList.add('loading');
+    try {
+      const d = await API.data('appt_list', { date: $('apptDate').value || today() });
+      if (my !== apptSeq) return;
+      apptData = d;
+      renderAppt();
+    } catch (e) {
+      if (my === apptSeq) API.showAlert(alertEl, e.message, false);
+    } finally {
+      if (my === apptSeq) sec.classList.remove('loading');
+    }
+  }
+  function renderAppt() {
+    if (!apptData) return;
+    if (!apptCombo.el.classList.contains('open')) {
+      apptCombo.value = apptRoom();
+      apptCombo.set(apptRooms());
+      apptCombo.select(apptCombo.cur() || null);
+    }
+    const room = apptRoom();
+    const q = $('apptSearch').value.trim().toLowerCase();
+    const inRoomAll = apptData.rows.filter((r) => !room || r.depcode === room);
+    const list = inRoomAll.filter((r) => !q || `${r.hn} ${r.ptname}`.toLowerCase().includes(q));
+    // ทั้ง 2 กล่อง เรียงตามเวลานัด น้อยไปมาก (ไม่มีเวลานัดไว้ท้าย)
+    const byTime = (a, b) => (a.nexttime || '99:99').localeCompare(b.nexttime || '99:99');
+    const wait = list.filter((r) => !r.visited).sort(byTime);
+    const done = list.filter((r) => r.visited).sort(byTime);
+    const dash = '<span class="muted">-</span>';
+    const qsCell = (r) => (r.qs_no ? `<b>${esc(r.qs_no)}</b>` : r.slot_name ? `<small>${esc(r.slot_name)}</small>` : dash);
+    const base = (r) => `<td class="c">${esc(r.nexttime || '-')}</td><td>${esc(r.hn)}</td><td class="name">${esc(r.ptname)}</td><td>${r.doctor ? esc(r.doctor) : dash}</td><td>${r.cause ? esc(r.cause) : dash}</td>`;
+    $('apptWaitBody').innerHTML = wait.length
+      ? wait.map((r) => `<tr>${base(r)}</tr>`).join('')
+      : `<tr><td colspan="5" class="empty">${q ? 'ไม่พบตามคำค้น' : 'ไม่มีผู้ป่วยนัดที่ยังไม่เปิด visit'}</td></tr>`;
+    $('apptDoneBody').innerHTML = done.length
+      ? done.map((r) => `<tr><td class="c">${qsCell(r)}</td>${base(r)}</tr>`).join('')
+      : `<tr><td colspan="6" class="empty">${q ? 'ไม่พบตามคำค้น' : 'ยังไม่มีผู้ป่วยนัดที่เปิด visit'}</td></tr>`;
+    const nWait = inRoomAll.filter((r) => !r.visited).length, nDone = inRoomAll.length - nWait;
+    $('apptWaitCount').textContent = num(nWait);
+    $('apptDoneCount').textContent = num(nDone);
+    const b = $('cnt-appt'); b.textContent = num(nWait); b.classList.toggle('hidden', !inRoomAll.length);
+    b.title = 'ผู้ป่วยนัดที่ยังไม่เปิด visit' + (room ? ' (ห้องที่เลือก)' : '');
+    if (view === 'appt') {
+      const roomName = room ? (stageRooms.appt && stageRooms.appt.name) || room : 'ทุกห้องตรวจ';
+      $('pageSub').textContent = `${thDate(apptData.date)} · ${roomName} · นัดทั้งหมด ${num(inRoomAll.length)} ราย · ยังไม่เปิด visit ${num(nWait)} · เปิด visit แล้ว ${num(nDone)}`;
+    }
+  }
+  $('apptDate').addEventListener('change', () => loadAppt(true));
+  $('btnApptRefresh').onclick = () => loadAppt(true);
+  $('apptSearch').addEventListener('input', renderAppt);
+  if (location.hash.slice(1) !== 'appt') loadAppt(false); // โหลดครั้งแรกเพื่อป้ายตัวเลขที่เมนู
 
   // ---------- เมนู 1: แดชบอร์ด ----------
   const pctOf = (n, base) => (base ? (Math.round((n / base) * 1000) / 10).toFixed(1) + '%' : '-');
@@ -473,19 +554,28 @@
   // ตัวเลขเล็กใต้เวลา = ระยะเวลาของช่วงนั้น (from = นับจากจุดไหน) · overlap = เริ่มก่อนขั้นก่อนหน้าเสร็จ
   // จุดเริ่มนับปกติ (ไม่ต้องแสดง "จาก…") — แสดงเฉพาะเมื่อใช้จุดสำรอง
   const NORMAL_FROM = new Set(['มาถึง', 'ซักประวัติเสร็จ', 'แพทย์ตรวจเสร็จ', 'ออกคิวรับยา', 'เข้า ER', 'คัดแยก']);
-  function waitLine(wait, from, overlap) {
+  function waitLine(wait, from, overlap, normal) {
     if (overlap) return `<span class="badge overlap" title="เริ่มก่อน${esc(from || 'ขั้นก่อนหน้า')} จึงไม่นำมาคิดเฉลี่ย">เวลาทับซ้อน</span>`;
     if (wait === null || wait === undefined) return '';
-    return `<span class="sub-wait" title="นับจาก${esc(from || '')}">+${dur(wait)}${from && !NORMAL_FROM.has(from) ? ` <i>จาก${esc(from)}</i>` : ''}</span>`;
+    return `<span class="sub-wait" title="นับจาก${esc(from || '')}">+${dur(wait)}${from && (normal ? from !== normal : !NORMAL_FROM.has(from)) ? ` <i>จาก${esc(from)}</i>` : ''}</span>`;
   }
   // ช่องจ่ายยา: คนไข้ไม่มียา = เวลา 0
+  // ช่องออกคิวรับยา: นับจากหลังพบแพทย์บันทึก → ออกคิว · ไม่มียา = -
+  function queueCell(r) {
+    if (r.no_drug) return '<span class="badge gray" title="ไม่มีรายการยาใน visit นี้">-</span>';
+    return cellTime(r.queue_time, r.wait_queue, null, r.drug_time ? null : 'ยังไม่ออกคิว', r.queue_from, r.queue_overlap, 'หลังพบแพทย์บันทึก');
+  }
+  // ช่องห้องการเงิน: มียา = ห้องยาส่งไปการเงิน · ไม่มียา = หลังพบแพทย์ → การเงิน
+  function finCell(r) {
+    return cellTime(r.fin_time, r.wait_fin, r.fin_src, null, r.fin_from, r.fin_overlap, r.no_drug ? 'หลังพบแพทย์บันทึก' : (r.fin_from === 'ตรวจสอบยาเสร็จ' ? 'ตรวจสอบยาเสร็จ' : 'จ่ายยา'));
+  }
   function drugCell(r) {
     if (r.no_drug) return '<span class="badge nodrug" title="ไม่มีรายการยาใน visit นี้">ไม่มียา</span><span class="sub-wait">+0 วิ.</span>';
     return cellTime(r.drug_time, r.wait_drug, r.drug_src, null, r.drug_from, r.drug_overlap);
   }
-  function cellTime(t, wait, src, emptyText, from, overlap) {
+  function cellTime(t, wait, src, emptyText, from, overlap, normal) {
     if (!t) return `<span class="badge ${emptyText ? 'wait' : 'gray'}">${emptyText || '-'}</span>`;
-    return `${t}${waitLine(wait, from, overlap)}${src ? `<span class="src-tag">${esc(src)}</span>` : ''}`;
+    return `${t}${waitLine(wait, from, overlap, normal)}${src ? `<span class="src-tag">${esc(src)}</span>` : ''}`;
   }
   function renderVisits(d) {
     lastVisits = d;
@@ -505,7 +595,7 @@
   // ตัวกรองจาก checkbox (ใช้ทั้งตารางและค่าเฉลี่ย)
   // ไม่เกิน 2 ชม. = มีระยะเวลารวม และไม่เกิน 120 นาที
   const isOk = (r) => r.total_min !== null && r.total_min !== undefined && !r.over;
-  const passFilters = (r) => (!$('onlyOver').checked || r.over) && (!$('onlyOk').checked || isOk(r));
+  const passFilters = (r) => (!$('onlyOver').checked || r.over) && (!$('onlyOk').checked || isOk(r)) && (!$('onlyNoDrug').checked || r.no_drug) && (!$('onlyNoFin').checked || !r.fin_time);
   // 2 checkbox เลือกได้ทีละอัน (ติ๊กอันหนึ่ง อีกอันจะหลุด)
   function exclusive(a, b, after) {
     $(a).addEventListener('change', () => { if ($(a).checked) $(b).checked = false; after(); });
@@ -516,6 +606,8 @@
     if (!d) return;
     $('overCount').textContent = num(d.rows.filter((r) => r.over).length);
     $('okCount').textContent = num(d.rows.filter(isOk).length);
+    $('noDrugCount').textContent = num(d.rows.filter((r) => r.no_drug).length);
+    $('noFinCount').textContent = num(d.rows.filter((r) => !r.fin_time).length);
     // แดชบอร์ด 3 กล่อง: ทั้งหมด / เกิน 2 ชม. / ไม่เกิน 2 ชม. (คลิกกล่องเพื่อกรองตาราง)
     const all = d.rows.length, ov = d.rows.filter((r) => r.over).length, ok = d.rows.filter(isOk).length;
     const pct = () => `คิด % จาก${combo.value ? 'ผู้รับบริการจุดที่เลือก' : 'ผู้รับบริการทั้งหมด'} ${num(all)} ราย`;
@@ -549,20 +641,20 @@
   function drawFoot() {
     const d = lastVisits;
     if (!d) return;
-    const onlyOver = $('onlyOver').checked, onlyOk = $('onlyOk').checked;
+    const onlyOver = $('onlyOver').checked, onlyOk = $('onlyOk').checked, noDrug = $('onlyNoDrug').checked, noFin = $('onlyNoFin').checked;
     let s = d.summary;
-    if (onlyOver || onlyOk) {
+    if (onlyOver || onlyOk || noDrug || noFin) {
       const rows = d.rows.filter(passFilters);
       const o = { count: rows.length, over_count: rows.filter((r) => r.over).length,
-        avg_nurse: avgOf(rows.map((r) => r.wait_nurse)), avg_doctor: avgOf(rows.map((r) => r.wait_doctor)), avg_post: avgOf(rows.map((r) => r.wait_post)),
+        avg_nurse: avgOf(rows.map((r) => r.wait_nurse)), avg_doctor: avgOf(rows.map((r) => r.wait_doctor)), avg_post: avgOf(rows.map((r) => r.wait_post)), avg_queue: avgOf(rows.map((r) => r.wait_queue)), avg_fin: avgOf(rows.map((r) => r.wait_fin)),
         avg_drug: avgOf(rows.map((r) => (r.no_drug ? null : r.wait_drug))), avg_total: avgOf(rows.map((r) => r.total_min)) };
       s = { overall: o };
     }
-    const avgCells = (x) => `<td class="c">${dur(x.avg_nurse)}</td><td class="c">${dur(x.avg_doctor)}</td><td class="c">${dur(x.avg_post)}</td><td class="c">${dur(x.avg_drug)}</td>
+    const avgCells = (x) => `<td class="c">${dur(x.avg_nurse)}</td><td class="c">${dur(x.avg_doctor)}</td><td class="c">${dur(x.avg_post)}</td><td class="c">${dur(x.avg_queue)}</td><td class="c">${dur(x.avg_drug)}</td><td class="c">${dur(x.avg_fin)}</td>
       <td class="num${x.avg_total > LIMIT ? ' td-over' : ''}">${dur(x.avg_total)}</td>`;
     // ไม่เลือกห้อง = สรุปรวมทั้งหมดแถวเดียว · เลือกห้อง = สรุปเฉพาะห้องที่เลือก
     let foot = '';
-    const lbl = (combo.value ? `เฉลี่ย ${esc(combo.cur() ? combo.cur().department : '')}` : 'เฉลี่ยทั้งหมด') + (onlyOver ? ' เฉพาะที่เกิน 2 ชม.' : '') + (onlyOk ? ' เฉพาะที่ไม่เกิน 2 ชม.' : '');
+    const lbl = (combo.value ? `เฉลี่ย ${esc(combo.cur() ? combo.cur().department : '')}` : 'เฉลี่ยทั้งหมด') + (onlyOver ? ' เฉพาะที่เกิน 2 ชม.' : '') + (onlyOk ? ' เฉพาะที่ไม่เกิน 2 ชม.' : '') + (noDrug ? ' เฉพาะที่ไม่มียา' : '') + (noFin ? ' เฉพาะที่ไม่ต้องไปการเงิน' : '');
     const note = onlyOver || onlyOk ? `${num(s.overall.count)} ราย` : `${num(s.overall.count)} ราย · เกิน 2 ชม. ${num(s.overall.over_count)} ราย`;
     foot += `<tr class="grand"><td></td><td colspan="${d.fromScreen ? 4 : 5}">${lbl} (${note})</td>${avgCells(s.overall)}</tr>`;
     $('tfoot').innerHTML = s.overall.count ? foot : '';
@@ -600,17 +692,20 @@
     const q = $('rowSearch').value.trim().toLowerCase();
     const rows = sortRows(d.rows.filter((r) => passFilters(r) && (!q || `${r.hn} ${r.ptname}`.toLowerCase().includes(q))));
     $('visitListCount').textContent = `(${num(rows.length)} ราย)`;
-    if (!rows.length) { $('tbody').innerHTML = '<tr><td colspan="11" class="empty">ไม่มีข้อมูล</td></tr>'; return; }
+    if (!rows.length) { $('tbody').innerHTML = '<tr><td colspan="13" class="empty">ไม่มีข้อมูล</td></tr>'; return; }
     $('tbody').innerHTML = rows.map((r, i) => `<tr class="${r.over ? 'over' : ''}">
       <td class="c">${i + 1}</td><td>${thDate(r.vstdate)}</td><td class="c">${r.vsttime || '-'}</td><td>${esc(r.hn)}</td>
       <td class="nm" title="${esc(r.ptname)}">${esc(r.ptname)}</td><td>${esc(r.department)}</td>
       <td class="c">${cellTime(r.nurse_time, r.wait_nurse, r.nurse_src, d.fromScreen ? 'ไม่มีเวลาซักประวัติที่ใช้ได้' : 'ยังไม่ได้ซักประวัติ', 'มาถึง')}</td><td class="c">${cellTime(r.doctor_time, r.wait_doctor, null, 'ยังไม่ได้พบแพทย์', r.doctor_from, r.doctor_overlap)}</td>
-      <td class="c">${cellTime(r.post_time, r.wait_post, null, null, r.post_from, r.post_overlap)}</td><td class="c">${drugCell(r)}</td>
+      <td class="c">${cellTime(r.post_time, r.wait_post, null, null, r.post_from, r.post_overlap)}</td><td class="c">${queueCell(r)}</td><td class="c">${drugCell(r)}</td><td class="c">${finCell(r)}</td>
       <td class="num total">${dur(r.total_min)}${r.over ? ' ⚠' : ''}${r.total_min !== null && !r.complete ? ' <span class="badge gray" title="ยังไม่มีเวลาจ่ายยา">ยังไม่ครบ</span>' : ''}</td></tr>`).join('');
   }
   $('rowSearch').addEventListener('input', drawRows);
   new MutationObserver(fitTables).observe(document.querySelector('.main'), { childList: true, subtree: true, attributes: true, attributeFilter: ['class'] });
   exclusive('onlyOver', 'onlyOk', () => { drawRows(); drawFoot(); markKpiFilter(); });
+  // ไม่มียา: ใช้ร่วมกับ เกิน / ไม่เกิน 2 ชม. ได้
+  $('onlyNoDrug').addEventListener('change', () => { drawRows(); drawFoot(); });
+  $('onlyNoFin').addEventListener('change', () => { drawRows(); drawFoot(); });
 
   // ---------- เมนู 3: ห้องฉุกเฉิน (ER) ----------
   let lastEr = null;

@@ -6,6 +6,7 @@ const config = require('./server/config');
 const db = require('./server/db');
 const Q = require('./server/queries');
 const MON = require('./server/monitor');
+const APPT = require('./server/appt');
 
 const PORT = 3506;
 const SESSION_HOURS = 12;
@@ -201,6 +202,7 @@ const ACTIONS = {
   deps: Q.departments, visits: Q.visits, dashboard: Q.dashboard, er: Q.erVisits,
   alldeps: Q.allDepartments, // รายชื่อห้องทั้งหมด + ห้องที่ไม่นับเวลา
   excluded_set: Q.setExcluded, // บันทึกห้องที่ไม่นับเวลา (ต้องเข้าสู่ระบบ)
+  appt_list: APPT.apptList, // เมนูการนัดหมาย: รายชื่อผู้ป่วยนัด
   // มอนิเตอร์ OPD 2 ชม. (เรียลไทม์)
   mon_live: MON.live, mon_stages: MON.stages, stage_room_get: MON.stageRoomGet, stage_room_save: MON.stageRoomSave, mon_board: MON.board, mon_journey: MON.journey, mon_settings_get: MON.settingsGet,
   mon_settings_save: MON.settingsSave, mon_delay_list: MON.delayList, mon_delay_save: MON.delaySave, mon_nudge: MON.nudge, // บันทึก ต้องเข้าสู่ระบบ

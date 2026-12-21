@@ -44,6 +44,13 @@ const POST_DONE = `(SELECT MAX(COALESCE(s.service_end_datetime, s.service_begin_
   WHERE s.vn = o.vn AND s.ovst_service_time_type_code = 'OPD-SCREEN' AND (kp.department LIKE '%หลังพบแพทย์%' OR kp.department LIKE '%หลังตรวจ%'))`;
 const RXQ_REQ = ['app_queue_opd.issued_at', 'app_queue_opd.sys_id', 'app_queue_opd.vn'];
 const RX_QUEUE = '(SELECT MIN(a.issued_at) FROM app_queue_opd a WHERE a.vn = o.vn AND a.sys_id = 25)';
+// ห้องการเงิน = OPD-FINANCE (เวลาสิ้นสุดล่าสุด หรือเริ่ม) · ไม่มี ใช้เวลาพิมพ์ใบเสร็จ rcpt_print.bill_date_time
+//   ตรวจสอบยาเสร็จ (OPD-RX-CHECK) = ห้องยาส่งไปการเงิน กรณีจ่ายเงินก่อนรับยา
+const svcLast = (type) => `(SELECT MAX(COALESCE(s.service_end_datetime, s.service_begin_datetime)) FROM ovst_service_time s WHERE s.vn = o.vn AND s.ovst_service_time_type_code = '${type}')`;
+const BILL_REQ = ['rcpt_print.vn', 'rcpt_print.bill_date_time'];
+const FIN_SVC = svcLast('OPD-FINANCE');
+const FIN_BILL = '(SELECT MAX(r.bill_date_time) FROM rcpt_print r WHERE r.vn = o.vn)';
+const RX_CHECK = svcLast('OPD-RX-CHECK');
 
 // ระยะเวลาระหว่าง 2 จุด (นาที) · ติดลบ = เวลาทับซ้อน · เกิน 24 ชม. = ลงข้อมูลผิด
 function span(from, to) {
@@ -131,7 +138,7 @@ function resetDetection() { haveCols = null; }
 
 async function loadColumns(run) {
   if (haveCols) return haveCols;
-  const all = [NURSE, DOCTOR, ...Object.values(DRUG_OPTIONS), { requires: ER_TABLES }, { requires: HAS_DRUG_REQ }, { requires: QUEUE_TABLES }, { requires: POST_REQ }, { requires: RXQ_REQ }, ...INVEST].flatMap((x) => x.requires);
+  const all = [NURSE, DOCTOR, ...Object.values(DRUG_OPTIONS), { requires: ER_TABLES }, { requires: HAS_DRUG_REQ }, { requires: QUEUE_TABLES }, { requires: POST_REQ }, { requires: RXQ_REQ }, { requires: BILL_REQ }, ...INVEST].flatMap((x) => x.requires);
   const tables = [...new Set(all.map((x) => x.split('.')[0]))];
   let cols = [];
   try {
@@ -280,6 +287,8 @@ async function visits(run, { start, end, dep, appt, fromScreen, noInv, cutDep })
             ${QUEUE_TABLES.every((c) => have.has(c)) ? NURSE_QUEUE : 'NULL'} AS nurse_queue,
             ${POST_REQ.every((c) => have.has(c)) ? POST_DONE : 'NULL'} AS post_done,
             ${RXQ_REQ.every((c) => have.has(c)) ? RX_QUEUE : 'NULL'} AS rx_queue_at,
+            ${SVC.every((c) => have.has(c)) ? FIN_SVC : 'NULL'} AS fin_svc, ${BILL_REQ.every((c) => have.has(c)) ? FIN_BILL : 'NULL'} AS fin_bill,
+            ${SVC.every((c) => have.has(c)) ? RX_CHECK : 'NULL'} AS rx_check,
             ${depScreen ? `${NURSE_DEP} AS nurse_dep, ${NURSE_DEP_END} AS nurse_dep_end,` : ''}
             ${noInv ? INVEST_KINDS.map((k) => `CASE WHEN ${investCond(have, k)} THEN 1 ELSE 0 END AS inv_${k},`).join('\n            ') : ''}
             ${hasDrugCol(have)} AS has_drug${drugCols ? ', ' + drugCols : ''}
@@ -333,13 +342,28 @@ async function visits(run, { start, end, dep, appt, fromScreen, noInv, cutDep })
       //   ซักประวัติ = มาถึง -> เริ่มซักประวัติ
       //   แพทย์      = ซักประวัติเสร็จ -> แพทย์เริ่มตรวจ (ไม่มีเวลาเสร็จ ใช้เวลาเริ่มซักประวัติ / มาถึง)
       //   หลังพบแพทย์ = แพทย์ตรวจเสร็จ -> หลังพบแพทย์บันทึก (ไม่มีเวลาเสร็จ ใช้เวลาเริ่มตรวจ)
+      //   ออกคิวรับยา = หลังพบแพทย์บันทึก -> ออกคิวรับยา · ไม่มีบันทึกหลังพบแพทย์ ใช้แพทย์ตรวจเสร็จ / เริ่มตรวจ
       //   จ่ายยา     = ออกคิวรับยา -> ได้รับยา · ไม่มีคิว ใช้หลังพบแพทย์บันทึก · ไม่มีทั้งคู่ ใช้แพทย์ตรวจเสร็จ / เริ่มตรวจ / ซักประวัติ / มาถึง
       ...(() => {
         const tp = toMinutes(r.post_done, vstdate), tq = toMinutes(r.rx_queue_at, vstdate);
         const sd = span(firstOf(tnE, tn, t0), td);
         const sp = span(firstOf(tdE, td), tp);
         const sr = span(firstOf(tq, tp, tdE, td, tnE, tn, t0), tr);
+        const sq = span(firstOf(tp, tdE, td), tq);
+        // ห้องการเงิน: มียา = ห้องยาส่งไปการเงิน (จ่ายยาก่อน = จากเวลาจ่ายยา · จ่ายเงินก่อนรับยา = จากตรวจสอบยาเสร็จ / ออกคิวรับยา)
+        //              ไม่มียา = จากหลังพบแพทย์บันทึก (ไม่มี ใช้แพทย์ตรวจเสร็จ / เริ่มตรวจ)
+        const finRaw = present(r.fin_svc) ? r.fin_svc : present(r.fin_bill) ? r.fin_bill : null;
+        const tf = toMinutes(finRaw, vstdate), tc = toMinutes(r.rx_check, vstdate);
+        const before = (t) => (t !== null && tf !== null && t <= tf ? t : null);
+        const finFrom = noDrug
+          ? (tp !== null ? [tp, 'หลังพบแพทย์บันทึก'] : tdE !== null ? [tdE, 'แพทย์ตรวจเสร็จ'] : td !== null ? [td, 'แพทย์เริ่มตรวจ'] : tnE !== null ? [tnE, 'ซักประวัติเสร็จ'] : tn !== null ? [tn, 'เริ่มซักประวัติ'] : [t0, 'มาถึง'])
+          : before(tr) !== null ? [tr, 'จ่ายยา'] : before(tc) !== null ? [tc, 'ตรวจสอบยาเสร็จ'] : before(tq) !== null ? [tq, 'ออกคิวรับยา']
+          : tr !== null ? [tr, 'จ่ายยา'] : [firstOf(tp, tdE, td), tp !== null ? 'หลังพบแพทย์บันทึก' : 'แพทย์ตรวจ'];
+        const sf = span(finFrom[0], tf);
         return {
+          fin_time: hhmm(finRaw), wait_fin: sf.min, fin_from: finFrom[1], fin_overlap: sf.overlap, fin_src: present(r.fin_svc) ? null : finRaw ? 'ใบเสร็จ' : null,
+          queue_time: noDrug ? null : hhmm(r.rx_queue_at), wait_queue: noDrug ? null : sq.min, queue_overlap: noDrug ? false : sq.overlap,
+          queue_from: tp !== null ? 'หลังพบแพทย์บันทึก' : tdE !== null ? 'แพทย์ตรวจเสร็จ' : 'แพทย์เริ่มตรวจ',
           post_time: hhmm(r.post_done), wait_post: sp.min, post_from: tdE !== null ? 'แพทย์ตรวจเสร็จ' : 'แพทย์เริ่มตรวจ', post_overlap: sp.overlap,
           wait_nurse: fromScreen ? null : diff(tn), wait_doctor: sd.min, wait_drug: noDrug ? 0 : sr.min,
           doctor_from: tnE !== null ? 'ซักประวัติเสร็จ' : tn !== null ? 'เริ่มซักประวัติ' : 'มาถึง',
@@ -363,6 +387,8 @@ async function visits(run, { start, end, dep, appt, fromScreen, noInv, cutDep })
     avg_nurse: avg(items.map((x) => x.wait_nurse)),
     avg_doctor: avg(items.map((x) => x.wait_doctor)),
     avg_post: avg(items.map((x) => x.wait_post)),
+    avg_queue: avg(items.map((x) => x.wait_queue)),
+    avg_fin: avg(items.map((x) => x.wait_fin)),
     avg_drug: avg(items.map((x) => (x.no_drug ? null : x.wait_drug))),
     avg_total: avg(items.map((x) => x.total_min)),
     over_count: items.filter((x) => x.over).length,

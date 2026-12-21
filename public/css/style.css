@@ -810,3 +810,50 @@ td.nm { white-space: nowrap; min-width: 220px; max-width: none; word-break: norm
 .card.collapsed > :not(.card-title) { display: none !important; }
 .card.collapsed > .card-title { margin-bottom: 0; }
 .visit-charts { margin-top: 16px; }
+
+/* checkbox แสดงเฉพาะที่ไม่มียา (สีเทา) */
+.check-nodrug {
+  display: inline-flex; align-items: center; gap: 8px; margin: 0; cursor: pointer; user-select: none; white-space: nowrap; flex: 0 0 auto;
+  padding: 7px 12px; border-radius: 10px; border: 1px solid #cfd9d4; background: #eef2f0; color: #4d6158; font-weight: 600; font-size: 14px;
+}
+.check-nodrug input { width: 18px; height: 18px; accent-color: #5d7269; margin: 0; cursor: pointer; }
+.check-nodrug:has(input:checked) { background: #5d7269; color: #fff; border-color: #4d6158; }
+.badge.nd { background: #5d7269; color: #fff; }
+.check-nodrug:has(input:checked) .badge.nd { background: #fff; color: #4d6158; }
+
+/* ช่องค้นหาในตารางรายชื่อ: สั้นลง ให้ checkbox อยู่แถวเดียว */
+#rowSearch { width: 280px; flex: 0 0 280px; }
+#view-visits .toolbar-left { gap: 8px; }
+#view-visits .toolbar-left label { padding: 6px 10px; gap: 6px; font-size: 13.5px; }
+#view-visits .toolbar-left { flex-wrap: wrap; }
+#view-visits .toolbar-left .muted-label { color: var(--text-2); font-size: 13px; }
+/* ช่องค้นหาอยู่บรรทัดเดียวกับหัวข้อรายชื่อ */
+.card-title #rowSearch { margin-left: 12px; font-weight: 400; font-size: 14px; padding: 6px 10px; cursor: text; user-select: text; }
+.card.collapsed .card-title #rowSearch { display: none; }
+
+/* การนัดหมาย */
+.appt-date { display: inline-flex; align-items: center; gap: 8px; font-size: 14px; white-space: nowrap; }
+.appt-date input { padding: 6px 8px; border: 1px solid var(--border, #d8dee4); border-radius: 8px; font: inherit; }
+#view-appt .table-wrap { max-height: 60vh; }
+#view-appt td small { font-size: 12px; }
+
+/* การนัดหมาย: 2 กล่องซ้าย-ขวา · ยังไม่เปิด visit = เหลือง · เปิดแล้ว = เขียว */
+.appt-cols { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; align-items: start; }
+@media (max-width: 1100px) { .appt-cols { grid-template-columns: 1fr; } }
+.appt-cols .card { min-width: 0; }
+.appt-wait { background: #fffbea; border: 1px solid #f3d36b; }
+.appt-wait .card-title { color: #8a6100; }
+.appt-wait thead th { background: #fdf0c2; color: #6b4d00; }
+.appt-wait tbody tr:nth-child(even) td { background: #fff6d6; }
+.appt-badge-wait { background: #f5c518; color: #5a4100; }
+.appt-done { background: #f0faf3; border: 1px solid #9fd8b0; }
+.appt-done .card-title { color: #1d6b3a; }
+.appt-done thead th { background: #d6f1df; color: #1d5a33; }
+.appt-done tbody tr:nth-child(even) td { background: #e3f6ea; }
+.appt-badge-done { background: #2e9e57; color: #fff; }
+#view-appt .appt-cols .table-wrap { max-height: calc(100vh - 290px); }
+.appt-cols .card + .card { margin-top: 0; }
+/* ให้ตารางพอดีกล่อง: ชื่อ / แพทย์ / เหตุที่นัด ตัดบรรทัดได้ */
+.appt-cols table { font-size: 13.5px; }
+.appt-cols th, .appt-cols td { padding: 8px 8px; }
+.appt-cols td:nth-last-child(-n+3) { white-space: normal; overflow-wrap: break-word; }

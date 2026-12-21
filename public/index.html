@@ -20,6 +20,8 @@
         <a href="#doctor" data-view="doctor"><span class="ico">👨‍⚕️</span>ห้องตรวจแพทย์ <span class="badge gray m-nav-badge hidden" id="cnt-doctor"></span></a>
         <a href="#post" data-view="post"><span class="ico">🧾</span>หลังพบแพทย์ <span class="badge gray m-nav-badge hidden" id="cnt-post"></span></a>
         <a href="#rx" data-view="rx"><span class="ico">💊</span>ห้องจ่ายยา <span class="badge gray m-nav-badge hidden" id="cnt-rx"></span></a>
+        <div class="menu-head">การนัดหมาย</div>
+        <a href="#appt" data-view="appt"><span class="ico">📅</span>รายชื่อผู้ป่วยนัดหมาย <span class="badge gray m-nav-badge hidden" id="cnt-appt"></span></a>
         <div class="menu-head">ห้องฉุกเฉิน</div>
         <a href="#er" data-view="er"><span class="ico">🚑</span>ห้องฉุกเฉิน (ER)</a>
         <!-- ซ่อนไว้ก่อน ยังไม่ได้ใช้: เมนูมอนิเตอร์ SLA (เรียลไทม์) — เอาเครื่องหมาย comment ออกเพื่อแสดงอีกครั้ง
@@ -122,6 +124,47 @@
         </div>
       </section>
 
+      <!-- การนัดหมาย: รายชื่อผู้ป่วยนัด แยกยังไม่เปิด visit / เปิด visit แล้ว -->
+      <section id="view-appt" class="hidden">
+        <div class="card stage-tools" style="margin-bottom:16px">
+          <div class="toolbar">
+            <div class="toolbar-left">
+              <label class="appt-date">วันที่นัด <input type="date" id="apptDate"></label>
+              <div class="combo stage-combo" id="apptRoomCombo" title="ห้องตรวจที่นัดหมาย (oapp.depcode) · ระบบจำห้องที่เลือกไว้ตาม user ที่ login">
+                <input id="apptRoomInput" placeholder="ทุกห้องตรวจ — พิมพ์เพื่อค้นหา" autocomplete="off">
+                <button type="button" class="clear" title="ล้าง (ดูทุกห้อง)">×</button>
+                <div class="combo-list" role="listbox"></div>
+              </div>
+              <input class="search" id="apptSearch" placeholder="ค้นหา HN / ชื่อ-สกุล">
+              <button type="button" id="btnApptRefresh" class="btn btn-light">⟳ รีเฟรช</button>
+            </div>
+            <div class="legend"><span>เรียงตามคิวนัดหมาย (opd_qs_slot) แล้วตามเวลานัด · ไม่แสดงนัดที่ยกเลิก · รีเฟรชอัตโนมัติทุก 1 นาที</span></div>
+          </div>
+        </div>
+        <div class="appt-cols">
+        <div class="card appt-wait" data-collapse="apptWait">
+          <div class="card-title">ผู้ป่วยนัดที่ยังไม่เปิด visit <span class="badge appt-badge-wait" id="apptWaitCount">0</span></div>
+          <div class="card-sub">มีใบนัดวันนี้ แต่ยังไม่มี visit (ยังไม่มาลงทะเบียน)</div>
+          <div class="table-wrap appt-wrap">
+            <table>
+              <thead><tr><th class="c">เวลานัด</th><th>HN</th><th>ชื่อ-สกุล</th><th>แพทย์</th><th>เหตุที่นัด</th></tr></thead>
+              <tbody id="apptWaitBody"><tr><td colspan="5" class="empty">กำลังโหลด…</td></tr></tbody>
+            </table>
+          </div>
+        </div>
+        <div class="card appt-done" data-collapse="apptDone">
+          <div class="card-title">ผู้ป่วยนัดที่เปิด visit แล้ว <span class="badge appt-badge-done" id="apptDoneCount">0</span></div>
+          <div class="card-sub">มีใบนัดและเปิด visit ในวันที่นัดแล้ว (oapp.visit_vn หรือ visit วันเดียวกันของ HN นี้)</div>
+          <div class="table-wrap appt-wrap">
+            <table>
+              <thead><tr><th class="c">คิวนัด (QS)</th><th class="c">เวลานัด</th><th>HN</th><th>ชื่อ-สกุล</th><th>แพทย์</th><th>เหตุที่นัด</th></tr></thead>
+              <tbody id="apptDoneBody"><tr><td colspan="6" class="empty">กำลังโหลด…</td></tr></tbody>
+            </table>
+          </div>
+        </div>
+        </div>
+      </section>
+
       <!-- คิวเรียลไทม์ตามขั้นตอน: ก่อนพบแพทย์ / ห้องตรวจแพทย์ / หลังพบแพทย์ / ห้องจ่ายยา (ใช้ section เดียวกัน) -->
       <section id="view-stage" class="hidden">
         <div class="card stage-tools">
@@ -149,16 +192,17 @@
       <section id="view-visits" class="hidden">
         <div class="kpis kpis-3" id="visitKpis"></div>
         <div class="card" data-collapse="visitList">
-          <div class="card-title">รายชื่อผู้มารับบริการ <span class="muted" id="visitListCount"></span></div>
+          <div class="card-title">รายชื่อผู้มารับบริการ <span class="muted" id="visitListCount"></span><input class="search" id="rowSearch" placeholder="ค้นหา HN / ชื่อ-สกุล ในตาราง"></div>
           <div class="toolbar">
             <div class="toolbar-left">
-              <input class="search" id="rowSearch" placeholder="ค้นหา HN / ชื่อ-สกุล ในตาราง">
               <label class="check-over"><input type="checkbox" id="onlyOver"> ⚠ แสดงเฉพาะคนที่เกิน 2 ชั่วโมง <span class="badge red" id="overCount">0</span></label>
               <label class="check-ok"><input type="checkbox" id="onlyOk"> แสดงเฉพาะที่ไม่เกิน 2 ชั่วโมง <span class="badge okc" id="okCount">0</span></label>
+              <label class="check-nodrug"><input type="checkbox" id="onlyNoDrug"> 💊 แสดงเฉพาะที่ไม่มียา <span class="badge nd" id="noDrugCount">0</span></label>
+              <label class="check-nodrug" title="ไม่มีเวลาการเงิน (OPD-FINANCE / ใบเสร็จ)"><input type="checkbox" id="onlyNoFin"> 💵 แสดงเฉพาะที่ไม่ต้องไปการเงิน <span class="badge nd" id="noFinCount">0</span></label>
             </div>
             <div class="legend">
               <span><i style="background:var(--danger-bg);border:1px solid #f5c6c5"></i>⚠ เกิน 2 ชั่วโมง</span>
-              <span>ตัวเลขเล็ก = เวลาของแต่ละช่วง: <span id="legendNurse">ก่อนพบแพทย์ นับจากเปิด visit</span> · ห้องตรวจแพทย์ นับจากซักประวัติเสร็จ · หลังพบแพทย์ นับจากแพทย์ตรวจเสร็จ · ห้องจ่ายยา นับจากออกคิวรับยา</span>
+              <span>ตัวเลขเล็ก = เวลาของแต่ละช่วง: <span id="legendNurse">ก่อนพบแพทย์ นับจากเปิด visit</span> · ห้องตรวจแพทย์ นับจากซักประวัติเสร็จ · หลังพบแพทย์ นับจากแพทย์ตรวจเสร็จ · ออกคิวรับยา นับจากหลังพบแพทย์บันทึก · ห้องจ่ายยา นับจากออกคิวรับยาจนเรียกจ่ายยา · ห้องการเงิน มียา นับจากห้องยาส่งไป / ไม่มียา นับจากหลังพบแพทย์</span>
             </div>
           </div>
           <div class="table-wrap">
@@ -166,10 +210,10 @@
               <thead>
                 <tr>
                   <th class="c">#</th><th class="sortable" data-sort="visit">วันที่รับบริการ</th><th class="c sortable" data-sort="visit">เวลาเปิดบริการ</th><th class="sortable" data-sort="hn">HN</th><th class="sortable" data-sort="ptname">ชื่อ-สกุล</th><th class="sortable" data-sort="department">จุดบริการ</th>
-                  <th class="c sortable" data-sort="wait_nurse" title="เปิด visit → เริ่มซักประวัติ">ก่อนพบแพทย์</th><th class="c sortable" data-sort="wait_doctor" title="ซักประวัติเสร็จ → แพทย์เริ่มตรวจ">ห้องตรวจแพทย์</th><th class="c sortable" data-sort="wait_post" title="แพทย์ตรวจเสร็จ → หลังพบแพทย์บันทึก">หลังพบแพทย์</th><th class="c sortable" data-sort="wait_drug" title="ออกคิวรับยา → จ่ายยา">ห้องจ่ายยา</th><th class="num sortable" data-sort="total_min">ระยะเวลารวม</th>
+                  <th class="c sortable" data-sort="wait_nurse" title="เปิด visit → เริ่มซักประวัติ">ก่อนพบแพทย์</th><th class="c sortable" data-sort="wait_doctor" title="ซักประวัติเสร็จ → แพทย์เริ่มตรวจ">ห้องตรวจแพทย์</th><th class="c sortable" data-sort="wait_post" title="แพทย์ตรวจเสร็จ → หลังพบแพทย์บันทึก">หลังพบแพทย์</th><th class="c sortable" data-sort="wait_queue" title="หลังพบแพทย์บันทึก → ออกคิวรับยา">ออกคิวรับยา</th><th class="c sortable" data-sort="wait_drug" title="ออกคิวรับยา → เรียกจ่ายยา">ห้องจ่ายยา</th><th class="c sortable" data-sort="wait_fin" title="มียา: ห้องยาส่งไปการเงิน · ไม่มียา: หลังพบแพทย์ → การเงิน">ห้องการเงิน</th><th class="num sortable" data-sort="total_min">ระยะเวลารวม</th>
                 </tr>
               </thead>
-              <tbody id="tbody"><tr><td colspan="11" class="empty">กด “แสดงข้อมูล”</td></tr></tbody>
+              <tbody id="tbody"><tr><td colspan="13" class="empty">กด “แสดงข้อมูล”</td></tr></tbody>
               <tfoot id="tfoot"></tfoot>
             </table>
           </div>
@@ -267,7 +311,9 @@
               <li>OPD · ก่อนพบแพทย์ = เปิด visit → เริ่มซักประวัติ</li>
               <li>OPD · ห้องตรวจแพทย์ = <b>ซักประวัติเสร็จ</b> (<code>OPD-SCREEN</code> เวลาสิ้นสุดรอบแรก) → แพทย์เริ่มตรวจ</li>
               <li>OPD · หลังพบแพทย์ = <b>แพทย์ตรวจเสร็จ</b> (<code>OPD-DOCTOR</code> เวลาสิ้นสุดครั้งสุดท้าย) → ห้องหลังพบแพทย์บันทึก · ไม่ได้ไปห้องหลังพบแพทย์ = ว่าง</li>
+              <li>OPD · ออกคิวรับยา = <b>หลังพบแพทย์บันทึก</b> → ออกคิวรับยา (<code>app_queue_opd.issued_at</code> sys_id 25) · ไม่มีบันทึกหลังพบแพทย์ นับจากแพทย์ตรวจเสร็จ · ไม่มียา = -</li>
               <li>OPD · ห้องจ่ายยา = <b>ออกคิวรับยา</b> (<code>app_queue_opd.issued_at</code>) → ได้รับยา · ไม่มีคิว นับจากหลังพบแพทย์บันทึก · ไม่มีทั้งคู่ นับจากแพทย์ตรวจเสร็จ</li>
+              <li>OPD · ห้องการเงิน = เวลาการเงิน (<code>OPD-FINANCE</code> · ไม่มี ใช้ <code>rcpt_print.bill_date_time</code>) · <b>มียา</b> นับจากห้องยาส่งไปการเงิน: จ่ายยาก่อน = จากเวลาจ่ายยา · จ่ายเงินก่อนรับยา = จากตรวจสอบยาเสร็จ (<code>OPD-RX-CHECK</code>) · <b>ไม่มียา</b> นับจากหลังพบแพทย์บันทึก · ไม่ได้ไปการเงิน = ว่าง</li>
               <li>ถ้าไม่มีเวลาเสร็จของขั้นก่อนหน้า ใช้เวลาเริ่มของขั้นนั้น หรือย้อนไปขั้นก่อน ใต้ตัวเลขจะบอกว่า “จาก…” จุดไหน</li>
               <li>ถ้าขั้นถัดไปเริ่ม <b>ก่อน</b> ขั้นก่อนหน้าเสร็จ จะแสดงป้าย <span class="badge overlap">เวลาทับซ้อน</span> และไม่นำมาคิดเฉลี่ย</li>
               <li><b>คนไข้ไม่มียา</b> (ใน <code>opitemrece</code> ของ vn นั้น ไม่มีหมวด <code>income</code> 03 ค่ายาและสารอาหารทางเส้นเลือด / 04 ค่ายากลับบ้าน / 17 ค่ายานอกบัญชียาหลักฯ และไม่มีเวลาจ่ายยา) = ช่องจ่ายยาแสดง <span class="badge nodrug">ไม่มียา</span> เวลา 0 · นับว่ารับบริการครบ โดยระยะเวลารวมจบที่แพทย์ตรวจเสร็จ · ค่าเฉลี่ยช่องจ่ายยาคิดเฉพาะคนที่มียา</li>

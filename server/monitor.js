@@ -657,7 +657,7 @@ function stageRoomGet(run, p, ctx) {
 function stageRoomSave(run, { stage, code, name }, ctx) {
   const u = loginOf(ctx);
   if (!u) throw Object.assign(new Error('กรุณาเข้าสู่ระบบ'), { status: 401 });
-  if (!STAGES.some((g) => g.key === stage)) throw Object.assign(new Error('ไม่พบเมนู'), { status: 400 });
+  if (stage !== 'appt' && !STAGES.some((g) => g.key === stage)) throw Object.assign(new Error('ไม่พบเมนู'), { status: 400 });
   code = String(code ?? '').trim().slice(0, 100);
   name = String(name ?? '').trim().slice(0, 200);
   const all = readJson(STAGE_ROOM_FILE, {});
