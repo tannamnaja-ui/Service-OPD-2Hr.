@@ -7,7 +7,7 @@ const db = require('./server/db');
 const Q = require('./server/queries');
 const MON = require('./server/monitor');
 
-const PORT = 3505;
+const PORT = 3506;
 const SESSION_HOURS = 12;
 const app = express();
 app.disable('x-powered-by');

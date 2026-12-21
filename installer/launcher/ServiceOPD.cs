@@ -1,5 +1,5 @@
 // ServiceOPD2Hr.exe — ตัวเปิดโปรแกรม (ไม่มีหน้าต่าง command prompt)
-//   - เปิดเซิร์ฟเวอร์ Node.js แบบซ่อนหน้าต่าง (พอร์ต 3505) และเก็บ log ไว้ที่ C:\ProgramData\ServiceOPD2Hr\logs
+//   - เปิดเซิร์ฟเวอร์ Node.js แบบซ่อนหน้าต่าง (พอร์ต 3506) และเก็บ log ไว้ที่ C:\ProgramData\ServiceOPD2Hr\logs
 //   - เปิดหน้าโปรแกรมเป็นหน้าต่างแอป (Microsoft Edge / Chrome โหมด --app) ไม่มีแถบที่อยู่เว็บ
 //   - มีไอคอนที่ถาดระบบ (ข้างนาฬิกา): เปิดโปรแกรม / ปิดโปรแกรม
 //   - เซิร์ฟเวอร์หยุดเองโดยไม่ได้ตั้งใจ -> เปิดใหม่อัตโนมัติ
@@ -15,8 +15,8 @@ using System.Windows.Forms;
 
 static class Program
 {
-    const int PORT = 3505;
-    const string URL = "http://localhost:3505/";
+    const int PORT = 3506;
+    const string URL = "http://localhost:3506/";
     static readonly string BaseDir = AppDomain.CurrentDomain.BaseDirectory;
     static string DataDir;
     static string LogFile;

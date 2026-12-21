@@ -1,6 +1,6 @@
 # Service OPD 2Hr. · ระยะเวลาผู้รับบริการ OPD 2 ชม. / ER จาก HOSxP
 
-ระบบเว็บ (พอร์ต 3505) ติดตามระยะเวลาผู้รับบริการจากฐานข้อมูล HOSxP (MySQL / PostgreSQL) — เข้าสู่ระบบแล้วเปิดหน้าข้อมูลผู้มารับบริการ OPD (/index#visits) ทันที
+ระบบเว็บ (พอร์ต 3506) ติดตามระยะเวลาผู้รับบริการจากฐานข้อมูล HOSxP (MySQL / PostgreSQL) — เข้าสู่ระบบแล้วเปิดหน้าข้อมูลผู้มารับบริการ OPD (/index#visits) ทันที
 
 | ระบบ | สิ่งที่แสดง |
 |---|---|
@@ -30,7 +30,7 @@ powershell -ExecutionPolicy Bypass -File installer\build.ps1 -Local   # ใช�
 npm install
 npm start
 ```
-เปิด http://localhost:3505 (หรือ http://<IP เครื่อง>:3505)
+เปิด http://localhost:3506 (หรือ http://<IP เครื่อง>:3506)
 
 ## ขั้นตอนใช้งานครั้งแรก
 1. หน้า login กด **ตั้งค่าการเชื่อมต่อ** → เลือก MySQL / PostgreSQL → กรอก IP, Port, Database, Username, Password
