@@ -11,11 +11,6 @@
   $('userName').textContent = user.name || '-';
   $('userKind').textContent = 'HOSxP User';
   $('avatar').textContent = (user.name || '?').trim().charAt(0);
-  $('homeUserName').textContent = $('userName').textContent;
-  $('homeUserKind').textContent = $('userKind').textContent;
-  $('homeAvatar').textContent = $('avatar').textContent;
-  API.get('/api/info').then((i) => { if (i.hospname) $('homeHosp').textContent = i.hospname; }).catch(() => {});
-  $('homeLogout').onclick = () => $('btnLogout').click();
   $('btnLogout').onclick = async () => {
     try { await API.post('/api/auth/logout'); } catch { /* ignore */ }
     API.S.clear();
@@ -58,9 +53,10 @@
     tip.style.left = x + 'px'; tip.style.top = y + 'px';
   });
 
-  // ---------- searchable combobox (จุดบริการ) ----------
-  const combo = {
-    el: $('depCombo'), input: $('depInput'), list: $('depCombo').querySelector('.combo-list'),
+  // ---------- searchable combobox (จุดบริการ / ห้องในเมนูคิว) ----------
+  // items = [{ depcode, department, count }] · onPick เรียกเมื่อเลือก / ล้างค่า
+  const makeCombo = (id, onPick, emptyText, allText) => ({
+    el: $(id), input: $(id).querySelector('input'), list: $(id).querySelector('.combo-list'),
     items: [], value: '', hl: -1, filtered: [],
     set(items) {
       this.items = items;
@@ -70,7 +66,7 @@
     label: (i) => (i ? `${i.department} [${i.depcode}]` : ''),
     render(q) {
       q = (q || '').trim().toLowerCase();
-      const all = [{ depcode: '', department: 'ทั้งหมด', count: this.items.reduce((a, b) => a + b.count, 0) }, ...this.items];
+      const all = [{ depcode: '', department: allText, count: this.items.reduce((a, b) => a + b.count, 0) }, ...this.items];
       this.filtered = q ? this.items.filter((i) => `${i.department} ${i.depcode}`.toLowerCase().includes(q)) : all;
       const hi = (s) => {
         s = esc(s);
@@ -81,7 +77,7 @@
       this.list.innerHTML = this.filtered.length
         ? this.filtered.map((i, n) => `<div class="combo-item${n === this.hl ? ' hl' : ''}${i.depcode === this.value ? ' sel' : ''}" data-i="${n}">
             <span>${hi(i.department)}${i.depcode ? ` <small>[${hi(i.depcode)}]</small>` : ''}</span><small>${num(i.count)} ราย</small></div>`).join('')
-        : '<div class="combo-empty">ไม่พบจุดบริการ</div>';
+        : `<div class="combo-empty">${emptyText}</div>`;
     },
     open() { this.el.classList.add('open'); this.hl = -1; this.render(this.input.value === this.label(this.cur()) ? '' : this.input.value); },
     close() { this.el.classList.remove('open'); this.input.value = this.label(this.cur()); },
@@ -98,7 +94,7 @@
       this.input.addEventListener('keydown', (e) => {
         if (e.key === 'ArrowDown') { this.hl = Math.min(this.hl + 1, this.filtered.length - 1); this.render(this.input.value === this.label(this.cur()) ? '' : this.input.value); e.preventDefault(); }
         else if (e.key === 'ArrowUp') { this.hl = Math.max(this.hl - 1, 0); this.render(this.input.value === this.label(this.cur()) ? '' : this.input.value); e.preventDefault(); }
-        else if (e.key === 'Enter') { e.preventDefault(); if (this.filtered[this.hl]) { this.select(this.filtered[this.hl]); load(); } }
+        else if (e.key === 'Enter') { e.preventDefault(); if (this.filtered[this.hl]) { this.select(this.filtered[this.hl]); onPick(); } }
         else if (e.key === 'Escape') { this.close(); this.input.blur(); }
       });
       this.list.addEventListener('mousedown', (e) => {
@@ -106,36 +102,66 @@
         if (!it) return;
         e.preventDefault();
         this.select(this.filtered[Number(it.dataset.i)]);
-        load();
+        onPick();
       });
       this.input.addEventListener('blur', () => setTimeout(() => this.close(), 120));
-      this.el.querySelector('.clear').addEventListener('mousedown', (e) => { e.preventDefault(); this.select(null); load(); });
+      this.el.querySelector('.clear').addEventListener('mousedown', (e) => { e.preventDefault(); this.select(null); onPick(); });
     },
-  };
+  });
+  const combo = makeCombo('depCombo', () => load(), 'ไม่พบจุดบริการ', 'ทั้งหมด');
   combo.init();
 
   // ---------- views ----------
   let view = 'dashboard';
-  const TITLES = { dashboard: 'แดชบอร์ดการมารับบริการ', visits: 'ข้อมูลผู้มารับบริการ', er: 'ห้องฉุกเฉิน (ER)' };
+  const STAGE_TITLES = { pre: 'ก่อนพบแพทย์', doctor: 'ห้องตรวจแพทย์', post: 'หลังพบแพทย์', rx: 'ห้องจ่ายยา' };
+  const isStage = (v) => Object.prototype.hasOwnProperty.call(STAGE_TITLES, v);
+  const TITLES = { dashboard: 'แดชบอร์ดการมารับบริการ', visits: 'แดชบอร์ดข้อมูลผู้มารับบริการ OPD', er: 'ห้องฉุกเฉิน (ER)', ...STAGE_TITLES };
   function setView(v) {
     view = TITLES[v] ? v : 'dashboard';
     document.querySelectorAll('.menu a').forEach((a) => a.classList.toggle('active', a.dataset.view === view));
     $('view-dashboard').classList.toggle('hidden', view !== 'dashboard');
     $('view-visits').classList.toggle('hidden', view !== 'visits');
     $('view-er').classList.toggle('hidden', view !== 'er');
+    $('view-stage').classList.toggle('hidden', !isStage(view));
+    // เมนูคิวเรียลไทม์ไม่ใช้ตัวกรองวันที่ / ปุ่มของหน้าย้อนหลัง
+    document.querySelectorAll('.hist-only').forEach((el) => el.classList.toggle('hidden', isStage(view)));
+    document.querySelectorAll('.stage-only').forEach((el) => el.classList.toggle('hidden', !isStage(view)));
     // จุดบริการ / ผู้ป่วยนัด ใช้เฉพาะเมนู OPD
-    document.querySelectorAll('.opd-only').forEach((el) => el.classList.toggle('hidden', view === 'er'));
+    document.querySelectorAll('.opd-only').forEach((el) => el.classList.toggle('hidden', view === 'er' || isStage(view)));
     $('pageTitle').textContent = TITLES[view];
+    fitTables();
   }
-  // /index (ไม่มี #) = หน้าแรก เลือกระบบ · มี # = ระบบ OPD 2 ชม. / ER
+  // ตารางยาว: ให้ความสูงพอดีจอ เพื่อให้แถบเลื่อนแนวนอนอยู่ในจอเสมอ ไม่ต้องเลื่อนหน้าลงจนสุดก่อน
+  function fitTables() {
+    requestAnimationFrame(() => document.querySelectorAll('#view-visits .table-wrap, #view-er .table-wrap').forEach((w) => {
+      if (!w.offsetParent) return;
+      const top = w.getBoundingClientRect().top + window.scrollY;
+      w.style.maxHeight = Math.max(320, window.innerHeight - top - 28) + 'px';
+    }));
+  }
+  window.addEventListener('resize', fitTables);
+  // ซ่อน / แสดง การ์ดที่มี data-collapse · คลิกที่หัวข้อ · จำสถานะไว้ในเครื่อง
+  document.querySelectorAll('.card[data-collapse]').forEach((card) => {
+    const key = 'collapse.' + card.dataset.collapse, title = card.querySelector('.card-title');
+    if (!title) return;
+    const btn = document.createElement('button');
+    btn.type = 'button'; btn.className = 'collapse-btn';
+    title.appendChild(btn);
+    const set = (c) => { card.classList.toggle('collapsed', c); btn.textContent = c ? '▸ แสดง' : '▾ ซ่อน'; btn.title = c ? 'แสดงหัวข้อนี้' : 'ซ่อนหัวข้อนี้'; };
+    set(localStorage.getItem(key) === '1');
+    title.addEventListener('click', (e) => {
+      if (e.target.closest('input, a, select') ) return;
+      const c = !card.classList.contains('collapsed');
+      set(c); localStorage.setItem(key, c ? '1' : '0'); fitTables();
+    });
+  });
+  // /index (ไม่มี #) = เปิดหน้าข้อมูลผู้มารับบริการ (#visits)
   function route() {
     const h = location.hash.slice(1);
-    const home = !h;
-    $('home').classList.toggle('hidden', !home);
-    $('opdApp').classList.toggle('hidden', home);
-    document.title = home ? 'Service Hospital · หน้าแรก' : 'OPD 2 ชม. / ER · ' + (TITLES[h] || TITLES.dashboard);
-    if (home) return;
+    if (!h || h === 'dashboard') { history.replaceState(null, '', '/index#visits'); return route(); } // กราฟแดชบอร์ดย้ายมาอยู่ท้ายหน้ารายชื่อแล้ว
+    document.title = 'OPD 2 ชม. / ER · ' + (TITLES[h] || TITLES.dashboard);
     setView(h);
+    if (isStage(view)) { $('stageSearch').value = ''; roomCombo.el.classList.remove('open'); loadStages(true); return; }
     load();
   }
   window.addEventListener('hashchange', route);
@@ -189,8 +215,9 @@
         const d = await API.data('dashboard', p);
         if (my === seq) { lastSources = d.sources; lastUsage = d.drugUsage; renderDashboard(d); showCut(d); }
       } else {
-        const d = await API.data('visits', p);
-        if (my === seq) { lastSources = d.sources; lastUsage = d.drugUsage; renderVisits(d); showCut(d); }
+        // รายชื่อ + กราฟท้ายหน้า (กราฟใช้ข้อมูลชุดเดียวกับแดชบอร์ดเดิม)
+        const [d, g] = await Promise.all([API.data('visits', p), API.data('dashboard', p)]);
+        if (my === seq) { lastSources = d.sources; lastUsage = d.drugUsage; renderVisits(d); renderDashboard(g); showCut(d); }
       }
     } catch (e) {
       if (my === seq) API.showAlert(alertEl, e.message, false);
@@ -198,6 +225,185 @@
       if (my === seq) sec.classList.remove('loading');
     }
   }
+
+  // ---------- คิวเรียลไทม์ตามขั้นตอน: 4 ช่องตามเวลาที่อยู่จุดนี้ ----------
+  // เวลา = ตอนนี้ − เวลาที่จุดก่อนหน้าส่งคิวมา (ไม่ใช่เวลารวมตั้งแต่มาถึง) · หน้าเว็บนับต่อเองทุก 15 วินาที คนไข้จึงย้ายช่องได้ระหว่างรอบดึงข้อมูล
+  const STAGE_REFRESH = 60; // วินาที: ดึงข้อมูลใหม่จากเซิร์ฟเวอร์
+  const STAGE_TICK = 15;    // วินาที: นับเวลาต่อและย้ายช่องบนหน้าจอ
+  let stageData = null, stageAt = 0, stageSeq = 0;
+  const roomKey = 'stage.rooms.' + (user.login || user.name || '');
+  let stageRooms = (() => { try { return JSON.parse(localStorage.getItem(roomKey)) || {}; } catch { return {}; } })();
+  const roomOf = (v) => (stageRooms[v] && stageRooms[v].code) || '';
+  API.data('stage_room_get', {}).then((r) => {
+    stageRooms = r || {};
+    localStorage.setItem(roomKey, JSON.stringify(stageRooms));
+    if (stageData) { setStageBadges(); renderStage(); }
+  }).catch(() => {});
+  const roomCombo = makeCombo('stageRoomCombo', () => {
+    const it = roomCombo.cur();
+    if (it && it.depcode) stageRooms[view] = { code: it.depcode, name: it.department }; else delete stageRooms[view];
+    localStorage.setItem(roomKey, JSON.stringify(stageRooms));
+    API.data('stage_room_save', { stage: view, code: it ? it.depcode : '', name: it ? it.department : '' })
+      .catch((e) => API.showAlert(alertEl, 'บันทึกห้องที่เลือกไม่สำเร็จ: ' + e.message, false));
+    if (stageData) setStageBadges();
+    renderStage();
+  }, 'ไม่พบห้อง', 'ทุกห้อง');
+  roomCombo.init();
+  const mins = (v) => (v === null || v === undefined ? '-' : `${Math.floor(v)} นาที`);
+  const addNow = () => (Date.now() - stageAt) / 60000;
+  const waitNow = (c) => (c.wait === null || c.wait === undefined ? null : c.wait + addNow());
+  function laneNow(w) {
+    if (w === null) return 'unknown';
+    const l = stageData.lanes.find((x) => x.to !== null && w <= x.to);
+    return l ? l.key : stageData.lanes[stageData.lanes.length - 1].key;
+  }
+  const stageItems = (g) => ($('stageNoInv').checked ? g.items.filter((c) => !c.hasInv) : g.items);
+  // เฉพาะห้องที่เลือกไว้ของขั้นนั้น (ไม่ได้เลือก = ทุกห้อง)
+  const inRoom = (c, key) => { const r = roomOf(key); return !r || (c.roomCode || c.room) === r; };
+  const roomItems = (g) => stageItems(g).filter((c) => inRoom(c, g.key));
+  function setStageBadges() {
+    for (const g of stageData.stages) {
+      const b = $('cnt-' + g.key);
+      if (!b) continue;
+      const items = roomItems(g);
+      const red = items.filter((c) => laneNow(waitNow(c)) === 'red').length;
+      b.textContent = num(items.length);
+      b.title = (roomOf(g.key) ? `ห้องที่เลือก ${num(items.length)} ราย · ทุกห้อง ${num(stageItems(g).length)} ราย` : 'ทุกห้อง') + (red ? ` · นั่งรอเกิน 30 นาที ${red} ราย` : '');
+      b.className = `badge ${red ? 'red' : 'gray'} m-nav-badge${items.length ? '' : ' hidden'}`;
+    }
+  }
+  async function loadStages(first) {
+    const my = ++stageSeq;
+    if (first) { $('stageBoard').innerHTML = '<div class="card empty">กำลังโหลด...</div>'; $('stageUnknown').classList.add('hidden'); }
+    if (isStage(view)) alertEl.className = 'alert';
+    $('view-stage').classList.add('loading');
+    try {
+      const d = await API.data('mon_stages', {});
+      if (my !== stageSeq) return;
+      stageData = d; stageAt = Date.now();
+      setStageBadges();
+      renderStage();
+    } catch (e) {
+      if (my === stageSeq && isStage(view)) API.showAlert(alertEl, e.message, false);
+    } finally {
+      if (my === stageSeq) $('view-stage').classList.remove('loading');
+    }
+  }
+  // About ของแต่ละเมนู: สั้น อ่านง่าย
+  const STAGE_ABOUT = {
+    pre: { who: 'คนที่ <b>ยังไม่ได้ซักประวัติ</b>',
+      start: '<b>เปิด visit</b>', startNote: '',
+      gone: 'เริ่มซักประวัติ',
+      src: ['QN = <code>ovst.oqueue</code> · คิวจุดบริการ = <code>opd_qs_slot.queue_slot_number</code> (ล่าสุด)', 'เปิด visit = <code>ovst.vstdate + ovst.vsttime</code>', 'ซักประวัติ = <code>ovst_service_time</code> (OPD-SCREEN)'] },
+    doctor: { who: 'คนที่ <b>ซักประวัติแล้ว แต่ยังไม่ได้ตรวจ</b> (อยู่ห้องไหนก็ได้ ยกเว้นห้องยา)',
+      start: '<b>ซักประวัติเสร็จ</b>', startNote: 'ไม่มีเวลาเสร็จ ใช้เวลาเริ่มซักประวัติ',
+      gone: 'แพทย์เริ่มตรวจ',
+      src: ['QN = <code>ovst.oqueue</code> · คิวจุดบริการ = <code>opd_qs_slot.queue_slot_number</code> (ล่าสุด)', 'ซักประวัติ = <code>ovst_service_time</code> (OPD-SCREEN)', 'แพทย์ตรวจ = <code>ovst_service_time</code> (OPD-DOCTOR) หรือสถานะ ตรวจแล้ว / รอรับยา / รอชำระเงิน'] },
+    post: { who: 'คนที่ <b>ตรวจเสร็จแล้ว แต่หลังพบแพทย์ยังไม่ได้บันทึก</b> (ไม่รวมคนที่อยู่การเงินแล้ว)',
+      start: '<b>ตรวจเสร็จ</b>', startNote: 'ไม่มีเวลาเสร็จ ใช้เวลาเริ่มตรวจ · ไม่มีเวลาตรวจ ใช้เวลาทำหัตถการเสร็จ',
+      gone: 'หลังพบแพทย์บันทึก (ทำนัด ให้คำแนะนำ ฯลฯ)',
+      src: ['QN = <code>ovst.oqueue</code> · คิวจุดบริการ = <code>opd_qs_slot.queue_slot_number</code> (ล่าสุด)', 'ตรวจเสร็จ = <code>ovst_service_time</code> (OPD-DOCTOR)', 'ทำหัตถการเสร็จ = <code>doctor_operation.end_date_time</code> (ใช้เมื่อไม่มีเวลาตรวจ)', 'หลังพบแพทย์บันทึก = <code>ovst_service_time</code> (OPD-SCREEN) ที่ห้องชื่อ “หลังพบแพทย์”'] },
+    rx: { who: 'คนที่ <b>มียา แต่ยังไม่ได้รับยา</b> — หลังพบแพทย์บันทึกแล้ว หรืออยู่ห้องยาแล้ว',
+      start: '<b>ออกคิวยา</b>', startNote: 'ไม่มีคิว ใช้เวลาหลังพบแพทย์บันทึก · ไม่มีทั้งคู่ ใช้เวลาส่งคิวมาห้องยา',
+      gone: 'ผู้จ่ายยาบันทึกจ่ายยา',
+      src: ['QN = <code>ovst.oqueue</code> · คิวรับยา = <code>app_queue_opd.display</code>', 'ออกคิวยา = <code>app_queue_opd.issued_at</code> (sys_id 25 จ่ายยา OPD)', 'จ่ายยา = <code>rx_dispenser_detail.rx_dispenser_datetime</code> (type 4 ผู้จ่ายยา)'] },
+  };
+  function stageAboutHtml(v) {
+    const a = STAGE_ABOUT[v];
+    return `<h4>ใครแสดง</h4><p>${a.who}</p>
+      <h4>เริ่มนับ</h4><p>${a.start} → ตอนนี้${a.startNote ? `<br><small class="muted">${a.startNote}</small>` : ''}</p>
+      <h4>ชื่อหายเมื่อ</h4><p>${a.gone}</p>
+      <h4>ข้อมูลจาก</h4><ul>${a.src.map((x) => `<li>${x}</li>`).join('')}<li>ห้อง = <code>ovst.cur_dep</code></li></ul>`;
+  }
+  const laneRange = (l) => (l.to === null ? '' : l.from ? `เกิน ${l.from} – ${l.to} นาที` : `ไม่เกิน ${l.to} นาที`);
+  function stageCard(c, w) {
+    const pre = view === 'pre', doc = view === 'doctor', post = view === 'post', rx = view === 'rx';
+    return `<div class="sb-card">
+      <div class="sb-top"><b>${esc(c.name || '-')}</b><span class="sb-wait">${mins(w)}</span></div>
+      <div class="sb-qs">${c.q !== null && c.q !== undefined ? `<span class="sb-q" title="QN (ovst.oqueue)">QN ${esc(c.q)}</span>` : ''}${rx
+        ? (c.rxQueueNo ? `<span class="sb-q rxq" title="คิวรับยา (app_queue_opd.display)">คิวยา ${esc(c.rxQueueNo)}</span>` : '')
+        : (c.slotQ ? `<span class="sb-q slot" title="คิวจุดบริการ (opd_qs_slot.queue_slot_number)">${esc(c.slotQ)}</span>` : '')}</div>
+      <div class="sb-sub">HN ${esc(c.hn)}${c.age !== null && c.age !== undefined ? ` · ${c.age} ปี` : ''}</div>
+      <div class="sb-sub">📍 ${esc(c.room)}${pre ? (c.arrive ? ` · เปิด visit ${esc(c.arrive)} น.` : '') : doc ? (c.screenDone ? ` · ซักประวัติเสร็จ ${esc(c.screenDone)} น.${c.screenNoEnd ? ' <small class="muted" title="ไม่มีเวลาซักประวัติเสร็จ ใช้เวลาเริ่มซักประวัติแทน">(เวลาเริ่ม)</small>' : ''}` : '') : post ? (c.examDone ? ` · ${c.examByProc ? 'ทำหัตถการเสร็จ' : 'ตรวจเสร็จ'} ${esc(c.examDone)} น.${c.examByProc ? ' <small class="muted" title="ไม่มีเวลาตรวจ ใช้เวลาทำหัตถการเสร็จแทน">(ไม่มีเวลาตรวจ)</small>' : ''}${c.examNoEnd ? ' <small class="muted" title="ไม่มีเวลาตรวจเสร็จ ใช้เวลาเริ่มตรวจแทน">(เวลาเริ่ม)</small>' : ''}` : '') : rx ? (c.rxQueueAt ? ` · ออกคิวยา ${esc(c.rxQueueAt)} น.` : c.postDone ? ` · หลังพบแพทย์บันทึก ${esc(c.postDone)} น.` : c.since ? ` · ส่งมาห้องยา ${esc(c.since)} น. <small class="muted" title="ไม่มีบันทึกหลังพบแพทย์ ใช้เวลาส่งคิวมาห้องยาแทน">(ไม่มีบันทึกหลังพบแพทย์)</small>` : '') : ''}</div>
+      <div class="sb-st">${esc(c.waitingFor)}${c.nudge ? ` <span class="badge red" title="${esc(c.nudge.note || '')}">📣 ขอเร่ง ${esc(c.nudge.at)}</span>` : ''}</div>
+    </div>`;
+  }
+  function renderStage() {
+    const d = stageData;
+    if (!d || !isStage(view)) return;
+    const g = d.stages.find((x) => x.key === view);
+    if (!g) return;
+    const all = stageItems(g);
+    const noInv = $('stageNoInv').checked;
+    const selRoom = roomOf(view);
+    const inSel = selRoom ? all.filter((c) => inRoom(c, view)).length : all.length;
+    $('pageSub').textContent = `วันนี้ ${thDate(d.today)} · ${g.desc} · ${selRoom ? `ห้องที่เลือก ${num(inSel)} ราย · ทุกห้อง ${num(all.length)} ราย` : `ผู้ป่วยในขั้นนี้ (ทุกห้อง) ${num(all.length)} ราย`}${noInv ? ` (เฉพาะคนที่ไม่มี Lab / X-ray · ทั้งหมด ${num(g.count)} ราย)` : ''}`;
+    $('stageUpdated').textContent = `รีเฟรชอัตโนมัติทุก ${STAGE_REFRESH / 60} นาที · ล่าสุด ${d.now} น.`;
+
+    // ห้องที่มีผู้ป่วยในขั้นนี้ + ห้องที่เลือกไว้ (แม้ตอนนี้ไม่มีผู้ป่วย ก็ยังจำไว้)
+    const rooms = new Map();
+    for (const c of all) {
+      const k = c.roomCode || c.room;
+      const r = rooms.get(k) || { depcode: k, department: c.room, count: 0 };
+      r.count++; rooms.set(k, r);
+    }
+    const saved = stageRooms[view];
+    if (saved && saved.code && !rooms.has(saved.code)) rooms.set(saved.code, { depcode: saved.code, department: saved.name || saved.code, count: 0 });
+    const stageRoom = roomOf(view);
+    if (!roomCombo.el.classList.contains('open')) { // ไม่รบกวนตอนกำลังพิมพ์ค้นหา
+      roomCombo.value = stageRoom;
+      roomCombo.set([...rooms.values()].sort((x, y) => y.count - x.count || String(x.department).localeCompare(String(y.department), 'th')));
+      roomCombo.select(roomCombo.cur() || null);
+    }
+
+    const q = $('stageSearch').value.trim().toLowerCase();
+    const rows = all.filter((c) => (!stageRoom || (c.roomCode || c.room) === stageRoom)
+      && (!q || [c.hn, String(c.q ?? ''), c.name, c.slotQ, c.rxQueueNo].some((x) => String(x || '').toLowerCase().includes(q))))
+      .map((c) => ({ c, w: waitNow(c) }))
+      .sort((a, b) => (b.w ?? -1) - (a.w ?? -1));
+    const by = { unknown: [] };
+    for (const l of d.lanes) by[l.key] = [];
+    for (const r of rows) by[laneNow(r.w)].push(r);
+    $('stageBoard').innerHTML = d.lanes.map((l) => `<div class="sb-col sb-${l.key}">
+        <div class="sb-head"><div><b>${esc(l.label)}</b><small>${laneRange(l)}</small></div><span class="sb-n">${num(by[l.key].length)}</span></div>
+        <div class="sb-list">${by[l.key].length ? by[l.key].map((r) => stageCard(r.c, r.w)).join('') : '<div class="sb-empty">ไม่มีผู้ป่วย</div>'}</div>
+      </div>`).join('');
+    const unk = by.unknown;
+    $('stageUnknown').classList.toggle('hidden', !unk.length);
+    $('stageUnknown').innerHTML = unk.length ? `<div class="card-title">${view === 'pre' ? 'ไม่มีเวลาเปิด visit' : view === 'doctor' ? 'ไม่มีเวลาซักประวัติ' : 'ไม่มีเวลาตรวจ / หัตถการ'} ${num(unk.length)} ราย</div>
+      <div class="card-sub">${view === 'pre' ? 'ไม่มีเวลาเปิด visit (ovst.vsttime)' : view === 'doctor' ? 'ไม่มีเวลาซักประวัติที่ใช้ได้' : 'ไม่มีเวลาตรวจและเวลาทำหัตถการที่ใช้ได้'} จึงจัดเข้าช่องไม่ได้</div>
+      <div class="sb-unknown-list">${unk.map((r) => stageCard(r.c, null)).join('')}</div>` : '';
+    $('stageNote').innerHTML = `นับเวลาจาก ${STAGE_ABOUT[view].start} → ตอนนี้ · กด ℹ About เมนูนี้ เพื่อดูรายละเอียด`;
+  }
+  $('stageSearch').addEventListener('input', renderStage);
+  $('btnStageRefresh').onclick = () => loadStages(false);
+  $('stageNoInv').checked = localStorage.getItem('stage.noInv') === '1';
+  $('stageNoInv').addEventListener('change', (e) => {
+    localStorage.setItem('stage.noInv', e.target.checked ? '1' : '0');
+    if (stageData) { setStageBadges(); renderStage(); }
+  });
+  const stageAbout = $('stageAboutModal');
+  $('btnStageAbout').onclick = () => {
+    const a = STAGE_ABOUT[view];
+    if (!a) return;
+    $('stageAboutTitle').textContent = `ℹ About · ${STAGE_TITLES[view]}`;
+    $('aboutStageNow').innerHTML = stageAboutHtml(view);
+    stageAbout.classList.add('show');
+    stageAbout.setAttribute('aria-hidden', 'false');
+  };
+  const closeStageAbout = () => { stageAbout.classList.remove('show'); stageAbout.setAttribute('aria-hidden', 'true'); };
+  stageAbout.addEventListener('click', (e) => { if (e.target === stageAbout || e.target.closest('[data-close]')) closeStageAbout(); });
+  document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && stageAbout.classList.contains('show')) closeStageAbout(); });
+  // รีเฟรชทุก 1 นาทีเสมอ ไม่ว่าเปิดเมนูไหนอยู่ (ป้ายตัวเลขที่เมนูจึงอัปเดตด้วย) · หยุดชั่วคราวเมื่อซ่อนแท็บ
+  setInterval(() => { if (!document.hidden) loadStages(false); }, STAGE_REFRESH * 1000);
+  // นับเวลาต่อและย้ายช่องบนหน้าจอระหว่างรอบรีเฟรช
+  setInterval(() => { if (stageData) { setStageBadges(); renderStage(); } }, STAGE_TICK * 1000);
+  // กลับมาที่แท็บ: ถ้าข้อมูลเก่าเกิน 1 นาที ดึงใหม่ทันที
+  document.addEventListener('visibilitychange', () => {
+    if (!document.hidden && Date.now() - stageAt >= STAGE_REFRESH * 1000) loadStages(false);
+  });
+  // โหลดครั้งแรกเพื่อป้ายตัวเลข (ถ้าเปิดมาที่เมนูคิวเลย route() โหลดให้แล้ว)
+  if (!isStage(location.hash.slice(1))) loadStages(false);
 
   // ---------- เมนู 1: แดชบอร์ด ----------
   const pctOf = (n, base) => (base ? (Math.round((n / base) * 1000) / 10).toFixed(1) + '%' : '-');
@@ -266,7 +472,7 @@
   let lastVisits = null;
   // ตัวเลขเล็กใต้เวลา = ระยะเวลาของช่วงนั้น (from = นับจากจุดไหน) · overlap = เริ่มก่อนขั้นก่อนหน้าเสร็จ
   // จุดเริ่มนับปกติ (ไม่ต้องแสดง "จาก…") — แสดงเฉพาะเมื่อใช้จุดสำรอง
-  const NORMAL_FROM = new Set(['มาถึง', 'ซักประวัติเสร็จ', 'แพทย์ตรวจเสร็จ', 'เข้า ER', 'คัดแยก']);
+  const NORMAL_FROM = new Set(['มาถึง', 'ซักประวัติเสร็จ', 'แพทย์ตรวจเสร็จ', 'ออกคิวรับยา', 'เข้า ER', 'คัดแยก']);
   function waitLine(wait, from, overlap) {
     if (overlap) return `<span class="badge overlap" title="เริ่มก่อน${esc(from || 'ขั้นก่อนหน้า')} จึงไม่นำมาคิดเฉลี่ย">เวลาทับซ้อน</span>`;
     if (wait === null || wait === undefined) return '';
@@ -284,7 +490,7 @@
   function renderVisits(d) {
     lastVisits = d;
     $('view-visits').classList.toggle('from-screen', !!d.fromScreen); // ซ่อนคอลัมน์เวลาเปิดบริการ
-    $('legendNurse').textContent = d.fromScreen ? 'เริ่มนับที่เวลาเริ่มซักประวัติ' : 'ซักประวัติ นับจากมาถึง';
+    $('legendNurse').textContent = d.fromScreen ? 'เริ่มนับที่เวลาเริ่มซักประวัติ' : 'ก่อนพบแพทย์ นับจากเปิด visit';
     updateCounts();
     drawRows();
     drawFoot();
@@ -348,11 +554,11 @@
     if (onlyOver || onlyOk) {
       const rows = d.rows.filter(passFilters);
       const o = { count: rows.length, over_count: rows.filter((r) => r.over).length,
-        avg_nurse: avgOf(rows.map((r) => r.wait_nurse)), avg_doctor: avgOf(rows.map((r) => r.wait_doctor)),
+        avg_nurse: avgOf(rows.map((r) => r.wait_nurse)), avg_doctor: avgOf(rows.map((r) => r.wait_doctor)), avg_post: avgOf(rows.map((r) => r.wait_post)),
         avg_drug: avgOf(rows.map((r) => (r.no_drug ? null : r.wait_drug))), avg_total: avgOf(rows.map((r) => r.total_min)) };
       s = { overall: o };
     }
-    const avgCells = (x) => `<td class="c">${dur(x.avg_nurse)}</td><td class="c">${dur(x.avg_doctor)}</td><td class="c">${dur(x.avg_drug)}</td>
+    const avgCells = (x) => `<td class="c">${dur(x.avg_nurse)}</td><td class="c">${dur(x.avg_doctor)}</td><td class="c">${dur(x.avg_post)}</td><td class="c">${dur(x.avg_drug)}</td>
       <td class="num${x.avg_total > LIMIT ? ' td-over' : ''}">${dur(x.avg_total)}</td>`;
     // ไม่เลือกห้อง = สรุปรวมทั้งหมดแถวเดียว · เลือกห้อง = สรุปเฉพาะห้องที่เลือก
     let foot = '';
@@ -393,15 +599,17 @@
     if (!d) return;
     const q = $('rowSearch').value.trim().toLowerCase();
     const rows = sortRows(d.rows.filter((r) => passFilters(r) && (!q || `${r.hn} ${r.ptname}`.toLowerCase().includes(q))));
-    if (!rows.length) { $('tbody').innerHTML = '<tr><td colspan="10" class="empty">ไม่มีข้อมูล</td></tr>'; return; }
+    $('visitListCount').textContent = `(${num(rows.length)} ราย)`;
+    if (!rows.length) { $('tbody').innerHTML = '<tr><td colspan="11" class="empty">ไม่มีข้อมูล</td></tr>'; return; }
     $('tbody').innerHTML = rows.map((r, i) => `<tr class="${r.over ? 'over' : ''}">
       <td class="c">${i + 1}</td><td>${thDate(r.vstdate)}</td><td class="c">${r.vsttime || '-'}</td><td>${esc(r.hn)}</td>
       <td class="nm" title="${esc(r.ptname)}">${esc(r.ptname)}</td><td>${esc(r.department)}</td>
       <td class="c">${cellTime(r.nurse_time, r.wait_nurse, r.nurse_src, d.fromScreen ? 'ไม่มีเวลาซักประวัติที่ใช้ได้' : 'ยังไม่ได้ซักประวัติ', 'มาถึง')}</td><td class="c">${cellTime(r.doctor_time, r.wait_doctor, null, 'ยังไม่ได้พบแพทย์', r.doctor_from, r.doctor_overlap)}</td>
-      <td class="c">${drugCell(r)}</td>
+      <td class="c">${cellTime(r.post_time, r.wait_post, null, null, r.post_from, r.post_overlap)}</td><td class="c">${drugCell(r)}</td>
       <td class="num total">${dur(r.total_min)}${r.over ? ' ⚠' : ''}${r.total_min !== null && !r.complete ? ' <span class="badge gray" title="ยังไม่มีเวลาจ่ายยา">ยังไม่ครบ</span>' : ''}</td></tr>`).join('');
   }
   $('rowSearch').addEventListener('input', drawRows);
+  new MutationObserver(fitTables).observe(document.querySelector('.main'), { childList: true, subtree: true, attributes: true, attributeFilter: ['class'] });
   exclusive('onlyOver', 'onlyOk', () => { drawRows(); drawFoot(); markKpiFilter(); });
 
   // ---------- เมนู 3: ห้องฉุกเฉิน (ER) ----------
@@ -587,9 +795,9 @@
     const u = lastUsage || {};
     const total = Object.values(u).reduce((a, b) => a + b, 0);
     const isEr = view === 'er';
-    $('aboutTitle').textContent = isEr ? 'ℹ About · ห้องฉุกเฉิน (ER) คิดจากอะไร' : 'ℹ About · OPD คิดจากอะไร';
     modal.querySelector('.about-opd').classList.toggle('hidden', isEr);
     modal.querySelector('.about-er').classList.toggle('hidden', !isEr);
+    $('aboutTitle').textContent = isEr ? 'ℹ About · ห้องฉุกเฉิน (ER) คิดจากอะไร' : 'ℹ About · OPD คิดจากอะไร';
     $(isEr ? 'aboutDrugEr' : 'aboutDrug').innerHTML = s && s.drug ? s.drug.map((d) => `<li class="${d.available ? '' : 'na'}">${esc(d.label)}
         ${d.available ? (u[d.short] ? `<span class="badge green">ใช้ ${num(u[d.short])} ราย</span>` : '<span class="badge gray">ไม่มีข้อมูลในช่วงนี้</span>')
           : '<span class="badge gray">ไม่มีตารางนี้</span>'}</li>`).join('')

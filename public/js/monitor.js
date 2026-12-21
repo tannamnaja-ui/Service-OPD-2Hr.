@@ -612,7 +612,7 @@
   $('btnCsv').onclick = () => {
     if (!R) return;
     const head = ['วันที่', 'VN', 'HN', 'ชื่อ-สกุล', 'คลินิก', 'กลุ่ม', 'เริ่มนับ', 'จบ', 'ใช้เวลา(นาที)', 'เพดาน(นาที)', 'จุดต้นเหตุ', 'สาเหตุ', 'รายละเอียด', 'ผู้บันทึก'];
-    const rows = R.rows.map((r) => [r.date, r.vn, r.hn, r.name, r.main, r.path, r.start, r.end, Math.round(r.elapsed), r.sla,
+    const rows = R.rows.map((r) => [r.date, String(r.vn || '').replace(/.{4}$/, 'XXXX'), r.hn, r.name, r.main, r.path, r.start, r.end, Math.round(r.elapsed), r.sla,
       r.culprit ? R.segmentLabels[r.culprit] : '', r.reason ? reasonLabel(r.reason.reason) : '', r.reason ? r.reason.note : '', r.reason ? r.reason.by : '']);
     const csv = '﻿' + [head, ...rows].map((a) => a.map((x) => `"${String(x ?? '').replace(/"/g, '""')}"`).join(',')).join('\r\n');
     const a = document.createElement('a');

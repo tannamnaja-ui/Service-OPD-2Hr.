@@ -1,5 +1,5 @@
-// ServiceOPD.exe — ตัวเปิดโปรแกรม (ไม่มีหน้าต่าง command prompt)
-//   - เปิดเซิร์ฟเวอร์ Node.js แบบซ่อนหน้าต่าง (พอร์ต 3502) และเก็บ log ไว้ที่ C:\ProgramData\ServiceOPD\logs
+// ServiceOPD2Hr.exe — ตัวเปิดโปรแกรม (ไม่มีหน้าต่าง command prompt)
+//   - เปิดเซิร์ฟเวอร์ Node.js แบบซ่อนหน้าต่าง (พอร์ต 3505) และเก็บ log ไว้ที่ C:\ProgramData\ServiceOPD2Hr\logs
 //   - เปิดหน้าโปรแกรมเป็นหน้าต่างแอป (Microsoft Edge / Chrome โหมด --app) ไม่มีแถบที่อยู่เว็บ
 //   - มีไอคอนที่ถาดระบบ (ข้างนาฬิกา): เปิดโปรแกรม / ปิดโปรแกรม
 //   - เซิร์ฟเวอร์หยุดเองโดยไม่ได้ตั้งใจ -> เปิดใหม่อัตโนมัติ
@@ -15,8 +15,8 @@ using System.Windows.Forms;
 
 static class Program
 {
-    const int PORT = 3502;
-    const string URL = "http://localhost:3502/";
+    const int PORT = 3505;
+    const string URL = "http://localhost:3505/";
     static readonly string BaseDir = AppDomain.CurrentDomain.BaseDirectory;
     static string DataDir;
     static string LogFile;
@@ -31,7 +31,7 @@ static class Program
     static void Main()
     {
         bool created;
-        Mutex mutex = new Mutex(true, "Local\\ServiceOPD_Launcher", out created);
+        Mutex mutex = new Mutex(true, "Local\\ServiceOPD2Hr_Launcher", out created);
         if (!created)
         {
             // เปิดอยู่แล้ว -> แค่เปิดหน้าต่างโปรแกรม
@@ -39,7 +39,7 @@ static class Program
             return;
         }
 
-        DataDir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData), "ServiceOPD");
+        DataDir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData), "ServiceOPD2Hr");
         try { Directory.CreateDirectory(Path.Combine(DataDir, "logs")); } catch { }
         LogFile = Path.Combine(DataDir, "logs", "server.log");
 
@@ -50,7 +50,7 @@ static class Program
 
         tray = new NotifyIcon();
         try { tray.Icon = Icon.ExtractAssociatedIcon(Application.ExecutablePath); } catch { tray.Icon = SystemIcons.Application; }
-        tray.Text = "Service Hospital Indicators (พอร์ต " + PORT + ")";
+        tray.Text = "Service OPD 2Hr. (พอร์ต " + PORT + ")";
         ContextMenuStrip menu = new ContextMenuStrip();
         ToolStripItem open = menu.Items.Add("เปิดโปรแกรม", null, delegate { OpenApp(); });
         open.Font = new Font(open.Font, FontStyle.Bold);
@@ -80,7 +80,7 @@ static class Program
     static string FindNode()
     {
         // 1) Node.js ที่ติดตั้งมากับโปรแกรม  2) Node.js ที่มีอยู่แล้วในเครื่อง (ตัวติดตั้งข้ามการติดตั้งซ้ำ)
-        string bundled = Path.Combine(BaseDir, "runtime", "sopd-node.exe");
+        string bundled = Path.Combine(BaseDir, "runtime", "opd2hr-node.exe");
         if (File.Exists(bundled)) return bundled;
         string hint = Path.Combine(BaseDir, "node-path.txt");
         try
@@ -114,7 +114,7 @@ static class Program
         if (node == null)
         {
             Log("ไม่พบ Node.js");
-            MessageBox.Show("ไม่พบ Node.js สำหรับเปิดเซิร์ฟเวอร์\nกรุณาติดตั้งโปรแกรม Service Hospital Indicators ใหม่", "Service Hospital Indicators", MessageBoxButtons.OK, MessageBoxIcon.Error);
+            MessageBox.Show("ไม่พบ Node.js สำหรับเปิดเซิร์ฟเวอร์\nกรุณาติดตั้งโปรแกรม Service OPD 2Hr. ใหม่", "Service OPD 2Hr.", MessageBoxButtons.OK, MessageBoxIcon.Error);
             return;
         }
         string appDir = Path.Combine(BaseDir, "app");
@@ -244,7 +244,7 @@ static class Program
         if (ui == null || tray == null) return;
         try
         {
-            ui.BeginInvoke((MethodInvoker)delegate { tray.ShowBalloonTip(8000, "Service Hospital Indicators", text, icon); });
+            ui.BeginInvoke((MethodInvoker)delegate { tray.ShowBalloonTip(8000, "Service OPD 2Hr.", text, icon); });
         }
         catch { }
     }

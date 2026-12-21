@@ -5,11 +5,9 @@ const crypto = require('crypto');
 const config = require('./server/config');
 const db = require('./server/db');
 const Q = require('./server/queries');
-const IPD = require('./server/ipd');
-const NCD = require('./server/ncd');
 const MON = require('./server/monitor');
 
-const PORT = 3502;
+const PORT = 3505;
 const SESSION_HOURS = 12;
 const app = express();
 app.disable('x-powered-by');
@@ -203,17 +201,11 @@ const ACTIONS = {
   deps: Q.departments, visits: Q.visits, dashboard: Q.dashboard, er: Q.erVisits,
   alldeps: Q.allDepartments, // รายชื่อห้องทั้งหมด + ห้องที่ไม่นับเวลา
   excluded_set: Q.setExcluded, // บันทึกห้องที่ไม่นับเวลา (ต้องเข้าสู่ระบบ)
-  // IPD ปี 70
-  ipd_kpi: IPD.kpi, ipd_wards: IPD.wardList, ipd_manual_get: IPD.manualGet,
-  ipd_manual_save: IPD.manualSave, ipd_targets_save: IPD.targetsSave, // ต้องเข้าสู่ระบบ
-  // NCD ปี 70
-  ncd_kpi: NCD.kpi, ncd_settings_get: NCD.settingsGet,
-  ncd_settings_save: NCD.settingsSave, // ต้องเข้าสู่ระบบ
   // มอนิเตอร์ OPD 2 ชม. (เรียลไทม์)
-  mon_live: MON.live, mon_board: MON.board, mon_journey: MON.journey, mon_settings_get: MON.settingsGet,
+  mon_live: MON.live, mon_stages: MON.stages, stage_room_get: MON.stageRoomGet, stage_room_save: MON.stageRoomSave, mon_board: MON.board, mon_journey: MON.journey, mon_settings_get: MON.settingsGet,
   mon_settings_save: MON.settingsSave, mon_delay_list: MON.delayList, mon_delay_save: MON.delaySave, mon_nudge: MON.nudge, // บันทึก ต้องเข้าสู่ระบบ
 };
-const LOGIN_ONLY = new Set(['excluded_set', 'ipd_manual_save', 'ipd_targets_save', 'ncd_settings_save', 'mon_settings_save', 'mon_delay_save', 'mon_nudge']);
+const LOGIN_ONLY = new Set(['excluded_set', 'mon_settings_save', 'mon_delay_save', 'mon_nudge', 'stage_room_get', 'stage_room_save']);
 
 app.get('/api/x/:payload', wrap(async (req, res) => {
   const cfg = config.load();
@@ -245,8 +237,6 @@ app.get('/vendor/crypto-js.js', (req, res) => res.sendFile(require.resolve('cryp
 app.get('/', (req, res) => res.sendFile(path.join(PUB, 'login.html')));
 app.get('/settings', (req, res) => res.sendFile(path.join(PUB, 'settings.html')));
 app.get('/index', (req, res) => res.sendFile(path.join(PUB, 'index.html')));
-app.get('/ipd', (req, res) => res.sendFile(path.join(PUB, 'ipd.html')));
-app.get('/ncd', (req, res) => res.sendFile(path.join(PUB, 'ncd.html')));
 app.get('/monitor', (req, res) => res.sendFile(path.join(PUB, 'monitor.html')));
 app.get('/board', (req, res) => res.sendFile(path.join(PUB, 'board.html')));
 app.use(express.static(PUB, { index: false }));

@@ -1,12 +1,12 @@
-﻿# สร้างตัวติดตั้ง dist\service_Hospital_Indicators.exe
+﻿# สร้างตัวติดตั้ง dist\Service-OPD-2Hr.exe
 #   1) ดึงซอร์สจาก GitHub (หรือ -Local = ใช้โฟลเดอร์นี้)
 #   2) ติดตั้ง node_modules (เฉพาะที่ใช้งานจริง) มาเก็บไว้ในตัวติดตั้ง
 #   3) ดาวน์โหลด Node.js runtime (ตรวจ SHA256) มาเก็บไว้ในตัวติดตั้ง -> ติดตั้งแบบ offline ได้
-#   4) คอมไพล์ตัวเปิดโปรแกรม ServiceOPD.exe (ไม่มีหน้าต่าง command prompt)
+#   4) คอมไพล์ตัวเปิดโปรแกรม ServiceOPD2Hr.exe (ไม่มีหน้าต่าง command prompt)
 #   5) คอมไพล์ตัวติดตั้งด้วย Inno Setup 6
 # ใช้: powershell -ExecutionPolicy Bypass -File installer\build.ps1 [-Local]
 param(
-  [string]$Repo = 'https://github.com/tannamnaja-ui/service_opd.git',
+  [string]$Repo = 'https://github.com/tannamnaja-ui/Service-OPD-2Hr..git',
   [string]$Branch = 'main',
   [string]$NodeVersion = '24.14.0',
   [switch]$Local
@@ -77,20 +77,20 @@ if (-not (Test-Path (Join-Path $nodeDir 'node.exe'))) {
 }
 $rt = Join-Path $Stage 'runtime'
 New-Item -ItemType Directory -Force $rt | Out-Null
-Copy-Item (Join-Path $nodeDir 'node.exe') (Join-Path $rt 'sopd-node.exe') -Force
+Copy-Item (Join-Path $nodeDir 'node.exe') (Join-Path $rt 'opd2hr-node.exe') -Force
 Copy-Item (Join-Path $nodeDir 'LICENSE') (Join-Path $rt 'NODE-LICENSE.txt') -Force
 
 # ---------- 4) ไอคอน + ตัวเปิดโปรแกรม ----------
-$ico = Join-Path $PSScriptRoot 'assets\shi.ico'
+$ico = Join-Path $PSScriptRoot 'assets\opd2hr.ico'
 if (-not (Test-Path $ico)) { Step 'สร้างไอคอน'; & (Join-Path $PSScriptRoot 'make-icon.ps1') -Out $ico }
-Step 'คอมไพล์ ServiceOPD.exe'
-& $csc /nologo /codepage:65001 /target:winexe /optimize+ "/win32icon:$ico" "/out:$(Join-Path $Stage 'ServiceOPD.exe')" `
+Step 'คอมไพล์ ServiceOPD2Hr.exe'
+& $csc /nologo /codepage:65001 /target:winexe /optimize+ "/win32icon:$ico" "/out:$(Join-Path $Stage 'ServiceOPD2Hr.exe')" `
   /r:System.Windows.Forms.dll /r:System.Drawing.dll (Join-Path $PSScriptRoot 'launcher\ServiceOPD.cs')
-if ($LASTEXITCODE -ne 0) { throw 'คอมไพล์ ServiceOPD.exe ไม่สำเร็จ' }
+if ($LASTEXITCODE -ne 0) { throw 'คอมไพล์ ServiceOPD2Hr.exe ไม่สำเร็จ' }
 
 # ---------- 5) ตัวติดตั้ง (ลบตัวเดิมก่อน) ----------
-$out = Join-Path $Dist 'service_Hospital_Indicators.exe'
-foreach ($old in $out, (Join-Path $Dist 'service_opd.exe')) { if (Test-Path $old) { Step "ลบตัวติดตั้งเดิม $(Split-Path $old -Leaf)"; Remove-Item $old -Force } }
+$out = Join-Path $Dist 'Service-OPD-2Hr.exe'
+foreach ($old in @($out)) { if (Test-Path $old) { Step "ลบตัวติดตั้งเดิม $(Split-Path $old -Leaf)"; Remove-Item $old -Force } }
 Step "คอมไพล์ตัวติดตั้ง v$version"
 & $iscc /Q "/DAppVersion=$version" "/DStageDir=$Stage" "/DDistDir=$Dist" (Join-Path $PSScriptRoot 'service_opd.iss')
 if ($LASTEXITCODE -ne 0) { throw 'Inno Setup คอมไพล์ไม่สำเร็จ' }

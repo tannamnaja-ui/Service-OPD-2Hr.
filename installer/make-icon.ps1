@@ -1,8 +1,8 @@
-﻿# สร้างไอคอนโปรแกรม: วงกลมสีเขียว มีตัวอักษร (ค่าเริ่มต้น SHI) อยู่ในวงกลม
-# ผลลัพธ์: installer/assets/shi.ico (หลายขนาดในไฟล์เดียว) + public/favicon.ico
+﻿# สร้างไอคอนโปรแกรม: วงกลมสีฟ้า มีตัวอักษร (ค่าเริ่มต้น OPD-2Hr) อยู่ในวงกลม
+# ผลลัพธ์: installer/assets/opd2hr.ico (หลายขนาดในไฟล์เดียว) + opd2hr-256.png ไว้ดู
 param(
-  [string]$Out = (Join-Path $PSScriptRoot 'assets\shi.ico'),
-  [string]$Text = 'SHI'
+  [string]$Out = (Join-Path $PSScriptRoot 'assets\opd2hr.ico'),
+  [string]$Text = 'OPD-2Hr'
 )
 $ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName System.Drawing
@@ -19,14 +19,14 @@ function New-IconPng([int]$size) {
   $d = $size - 2 * $pad
   $rect = New-Object System.Drawing.RectangleF $pad, $pad, $d, $d
 
-  # วงกลมสีเขียว (ไล่เฉด) + ขอบเขียวเข้ม
-  $c1 = [System.Drawing.Color]::FromArgb(255, 0x4c, 0xc2, 0x84)
-  $c2 = [System.Drawing.Color]::FromArgb(255, 0x1f, 0x86, 0x50)
+  # วงกลมสีฟ้า (ไล่เฉด) + ขอบฟ้าเข้ม
+  $c1 = [System.Drawing.Color]::FromArgb(255, 0x4f, 0xb3, 0xf0)
+  $c2 = [System.Drawing.Color]::FromArgb(255, 0x1a, 0x6f, 0xc4)
   $brush = New-Object System.Drawing.Drawing2D.LinearGradientBrush $rect, $c1, $c2, 45.0
   $g.FillEllipse($brush, $rect)
   if ($size -ge 32) {
     $penW = [Math]::Max(1.0, $size * 0.035)
-    $pen = New-Object System.Drawing.Pen ([System.Drawing.Color]::FromArgb(255, 0x17, 0x6b, 0x3f)), $penW
+    $pen = New-Object System.Drawing.Pen ([System.Drawing.Color]::FromArgb(255, 0x12, 0x55, 0x9e)), $penW
     $inset = $penW / 2
     $g.DrawEllipse($pen, $pad + $inset, $pad + $inset, $d - $penW, $d - $penW)
     $pen.Dispose()
@@ -39,7 +39,7 @@ function New-IconPng([int]$size) {
   $fmt = [System.Drawing.StringFormat]::GenericTypographic
   $path.AddString($Text, $family, [int]$style, 100.0, (New-Object System.Drawing.PointF 0, 0), $fmt)
   $b = $path.GetBounds()
-  $target = $d * 0.64
+  $target = $d * 0.78
   $scale = $target / $b.Width
   $m = New-Object System.Drawing.Drawing2D.Matrix
   $m.Translate(-$b.X, -$b.Y)
@@ -82,5 +82,5 @@ New-Item -ItemType Directory -Force (Split-Path $Out) | Out-Null
 [System.IO.File]::WriteAllBytes($Out, $ms.ToArray())
 
 # ภาพตัวอย่าง 256px ไว้ดู
-[System.IO.File]::WriteAllBytes((Join-Path (Split-Path $Out) 'shi-256.png'), $images[$images.Count - 1])
+[System.IO.File]::WriteAllBytes((Join-Path (Split-Path $Out) 'opd2hr-256.png'), $images[$images.Count - 1])
 Write-Host "icon -> $Out"

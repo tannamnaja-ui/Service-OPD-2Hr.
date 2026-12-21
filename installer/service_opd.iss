@@ -1,8 +1,8 @@
-﻿; ตัวติดตั้ง Service Hospital Indicators (Inno Setup 6) — สร้างด้วย installer\build.ps1
+﻿; ตัวติดตั้ง Service OPD 2Hr. (Inno Setup 6) — สร้างด้วย installer\build.ps1
 ;   - ติดตั้งแบบ offline: มี Node.js runtime + node_modules มาในตัว ไม่ต้องใช้อินเทอร์เน็ต
 ;   - ถ้าเครื่องมี Node.js (v18 ขึ้นไป) อยู่แล้ว ข้ามการติดตั้ง Node.js แล้วใช้ตัวที่มีอยู่
-;   - ถอนการติดตั้งเวอร์ชันเดิมให้อัตโนมัติก่อนติดตั้งใหม่ (ค่าการเชื่อมต่อใน C:\ProgramData\ServiceOPD ยังอยู่)
-;   - เปิดโปรแกรมด้วย ServiceOPD.exe ไม่มีหน้าต่าง command prompt
+;   - ถอนการติดตั้งเวอร์ชันเดิมให้อัตโนมัติก่อนติดตั้งใหม่ (ค่าการเชื่อมต่อใน C:\ProgramData\ServiceOPD2Hr ยังอยู่)
+;   - เปิดโปรแกรมด้วย ServiceOPD2Hr.exe ไม่มีหน้าต่าง command prompt
 
 #ifndef AppVersion
   #define AppVersion "1.0.0"
@@ -13,9 +13,10 @@
 #ifndef DistDir
   #define DistDir "..\dist"
 #endif
-#define MyAppId "7B3C1E52-6A0D-4F7E-9C11-5E2B8A9D3F40"
-#define MyAppName "Service Hospital Indicators"
-#define MyAppExe "ServiceOPD.exe"
+#define MyAppId "DA546905-33B7-4B73-8C54-3B901FB9EA24"
+#define MyAppName "Service OPD 2Hr."
+; โปรแกรมใหม่ แยกจาก Service Hospital Indicators (AppId / โฟลเดอร์ข้อมูล / process ไม่ซ้ำกัน)
+#define MyAppExe "ServiceOPD2Hr.exe"
 
 [Setup]
 AppId={{{#MyAppId}}
@@ -23,15 +24,15 @@ AppName={#MyAppName}
 AppVersion={#AppVersion}
 AppVerName={#MyAppName} {#AppVersion}
 AppPublisher=งาน IM
-AppComments=ระบบตัวชี้วัดโรงพยาบาล: OPD 2 ชม./ER, IPD ปี 70, NCD ปี 70
+AppComments=ระยะเวลาผู้รับบริการ OPD 2 ชม. / ER
 VersionInfoVersion={#AppVersion}
-VersionInfoDescription=ตัวติดตั้ง Service Hospital Indicators
-DefaultDirName={autopf}\{#MyAppName}
+VersionInfoDescription=ตัวติดตั้ง Service OPD 2Hr.
+DefaultDirName={autopf}\Service OPD 2Hr
 DefaultGroupName={#MyAppName}
 DisableProgramGroupPage=yes
 OutputDir={#DistDir}
-OutputBaseFilename=service_Hospital_Indicators
-SetupIconFile=assets\shi.ico
+OutputBaseFilename=Service-OPD-2Hr
+SetupIconFile=assets\opd2hr.ico
 UninstallDisplayIcon={app}\{#MyAppExe}
 UninstallDisplayName={#MyAppName}
 Compression=lzma2/ultra64
@@ -54,8 +55,8 @@ Name: "startup"; Description: "เปิดโปรแกรมอัตโน�
 
 [Dirs]
 ; ข้อมูล/ค่าการเชื่อมต่อ/log — ผู้ใช้ทุกคนเขียนได้ และไม่ลบตอนถอนการติดตั้ง
-Name: "{commonappdata}\ServiceOPD"; Permissions: users-modify; Flags: uninsneveruninstall
-Name: "{commonappdata}\ServiceOPD\logs"; Permissions: users-modify; Flags: uninsneveruninstall
+Name: "{commonappdata}\ServiceOPD2Hr"; Permissions: users-modify; Flags: uninsneveruninstall
+Name: "{commonappdata}\ServiceOPD2Hr\logs"; Permissions: users-modify; Flags: uninsneveruninstall
 
 [Files]
 Source: "{#StageDir}\{#MyAppExe}"; DestDir: "{app}"; Flags: ignoreversion
@@ -63,7 +64,7 @@ Source: "{#StageDir}\app\*"; DestDir: "{app}\app"; Flags: ignoreversion recurses
 Source: "{#StageDir}\runtime\*"; DestDir: "{app}\runtime"; Flags: ignoreversion recursesubdirs; Check: NeedNodeRuntime
 
 [Icons]
-Name: "{autoprograms}\{#MyAppName}"; Filename: "{app}\{#MyAppExe}"; Comment: "ระบบตัวชี้วัดโรงพยาบาล (OPD 2 ชม./ER, IPD, NCD)"
+Name: "{autoprograms}\{#MyAppName}"; Filename: "{app}\{#MyAppExe}"; Comment: "ระยะเวลาผู้รับบริการ OPD 2 ชม. / ER"
 Name: "{autodesktop}\{#MyAppName}"; Filename: "{app}\{#MyAppExe}"; Tasks: desktopicon
 Name: "{commonstartup}\{#MyAppName}"; Filename: "{app}\{#MyAppExe}"; Tasks: startup
 
@@ -72,7 +73,7 @@ Filename: "{app}\{#MyAppExe}"; Description: "เปิดโปรแกรม {
 
 [UninstallRun]
 Filename: "{sys}\taskkill.exe"; Parameters: "/F /T /IM {#MyAppExe}"; Flags: runhidden; RunOnceId: "KillLauncher"
-Filename: "{sys}\taskkill.exe"; Parameters: "/F /IM sopd-node.exe"; Flags: runhidden; RunOnceId: "KillNode"
+Filename: "{sys}\taskkill.exe"; Parameters: "/F /IM opd2hr-node.exe"; Flags: runhidden; RunOnceId: "KillNode"
 
 [UninstallDelete]
 Type: filesandordirs; Name: "{app}\app"
@@ -163,7 +164,7 @@ var
 begin
   S := MemoDirInfo + NewLine + NewLine;
   S := S + 'สิ่งที่จะติดตั้ง (ไม่ต้องใช้อินเทอร์เน็ต):' + NewLine;
-  S := S + Space + 'โปรแกรม Service Hospital Indicators + ไลบรารีที่ใช้ (express, mysql2, pg, crypto-js)' + NewLine;
+  S := S + Space + 'โปรแกรม Service OPD 2Hr. + ไลบรารีที่ใช้ (express, mysql2, pg, crypto-js)' + NewLine;
   if SystemNode <> '' then
     S := S + Space + 'Node.js: พบในเครื่องแล้ว v' + SystemNodeVer + ' — ข้ามการติดตั้ง' + NewLine
   else
@@ -180,7 +181,7 @@ var
   Code: Integer;
 begin
   Exec(ExpandConstant('{sys}\taskkill.exe'), '/F /T /IM {#MyAppExe}', '', SW_HIDE, ewWaitUntilTerminated, Code);
-  Exec(ExpandConstant('{sys}\taskkill.exe'), '/F /IM sopd-node.exe', '', SW_HIDE, ewWaitUntilTerminated, Code);
+  Exec(ExpandConstant('{sys}\taskkill.exe'), '/F /IM opd2hr-node.exe', '', SW_HIDE, ewWaitUntilTerminated, Code);
 end;
 
 { ปิดโปรแกรมที่เปิดอยู่ + ถอนการติดตั้งเวอร์ชันเดิม ก่อนเริ่มคัดลอกไฟล์ }

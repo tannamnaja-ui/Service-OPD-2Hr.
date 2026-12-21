@@ -3,65 +3,33 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Service Hospital · หน้าแรก</title>
+  <title>OPD 2 ชม. / ER · แดชบอร์ดข้อมูลผู้มารับบริการ OPD</title>
   <link rel="stylesheet" href="/css/style.css">
 </head>
 <body>
-  <!-- หน้าแรก (/index ไม่มี #) : เลือกระบบที่ต้องการใช้งาน -->
-  <div class="home hidden" id="home">
-    <header class="home-top">
-      <div class="side-brand home-brand">
-        <div class="brand-icon">⏱</div>
-        <div><b>Service Hospital</b><small id="homeHosp">ระบบติดตามบริการโรงพยาบาล</small></div>
-      </div>
-      <div class="home-user">
-        <div class="user-chip"><div class="avatar" id="homeAvatar">?</div><div><b id="homeUserName">-</b><small id="homeUserKind"></small></div></div>
-        <button id="homeLogout" class="btn btn-ghost btn-sm">ออกจากระบบ</button>
-      </div>
-    </header>
-    <main class="home-main">
-      <h1>เลือกระบบที่ต้องการใช้งาน</h1>
-      <p class="home-sub">กดที่กล่องเพื่อเข้าใช้งาน</p>
-      <div class="home-grid">
-        <a class="home-card c-opd" href="/index#visits">
-          <div class="hc-icon">⏱</div>
-          <h3>OPD 2 ชม. / ER<br><small class="home-sub">(นโยบายของขวัญปีใหม่ 2570)</small></h3>
-          <p>ระยะเวลาผู้รับบริการผู้ป่วยนอกไม่เกิน 2 ชั่วโมง และห้องฉุกเฉินตามเกณฑ์ระดับคัดแยก</p>
-          <span class="hc-go">เข้าใช้งาน →</span>
-        </a>
-        <a class="home-card c-ipd" href="/ipd">
-          <div class="hc-icon">🛏</div>
-          <h3>ตัวชี้วัด IPD ปี 70</h3>
-          <p>ระบบงานผู้ป่วยใน ปีงบประมาณ 2570</p>
-          <span class="hc-go">เข้าใช้งาน →</span>
-        </a>
-        <a class="home-card c-ncd" href="/ncd">
-          <div class="hc-icon">💗</div>
-          <h3>ตัวชี้วัด NCD ปี 70</h3>
-          <p>ระบบงานโรคไม่ติดต่อเรื้อรัง ปีงบประมาณ 2570</p>
-          <span class="hc-go">เข้าใช้งาน →</span>
-        </a>
-      </div>
-    </main>
-  </div>
-
   <div class="app" id="opdApp">
     <aside class="sidebar">
       <div class="side-brand">
         <div class="brand-icon">⏱</div>
-        <div><b>Service Hospital</b><small>ระยะเวลาผู้รับบริการ</small></div>
+        <div><b>Service OPD 2Hr.</b><small>ระยะเวลาผู้รับบริการ</small></div>
       </div>
       <nav class="menu">
-        <a href="/index" class="menu-home"><span class="ico">🏠</span>หน้าแรก</a>
-        <a href="#dashboard" data-view="dashboard"><span class="ico">📊</span>แดชบอร์ดการมารับบริการ</a>
-        <a href="#visits" data-view="visits"><span class="ico">📋</span>ข้อมูลผู้มารับบริการ</a>
+        <a href="#visits" data-view="visits"><span class="ico">📋</span>แดชบอร์ดข้อมูลผู้มารับบริการ OPD</a>
+        <div class="menu-head">คิวตามขั้นตอน (เรียลไทม์)</div>
+        <a href="#pre" data-view="pre"><span class="ico">🩺</span>ก่อนพบแพทย์ <span class="badge gray m-nav-badge hidden" id="cnt-pre"></span></a>
+        <a href="#doctor" data-view="doctor"><span class="ico">👨‍⚕️</span>ห้องตรวจแพทย์ <span class="badge gray m-nav-badge hidden" id="cnt-doctor"></span></a>
+        <a href="#post" data-view="post"><span class="ico">🧾</span>หลังพบแพทย์ <span class="badge gray m-nav-badge hidden" id="cnt-post"></span></a>
+        <a href="#rx" data-view="rx"><span class="ico">💊</span>ห้องจ่ายยา <span class="badge gray m-nav-badge hidden" id="cnt-rx"></span></a>
+        <div class="menu-head">ห้องฉุกเฉิน</div>
         <a href="#er" data-view="er"><span class="ico">🚑</span>ห้องฉุกเฉิน (ER)</a>
+        <!-- ซ่อนไว้ก่อน ยังไม่ได้ใช้: เมนูมอนิเตอร์ SLA (เรียลไทม์) — เอาเครื่องหมาย comment ออกเพื่อแสดงอีกครั้ง
         <div class="menu-head">มอนิเตอร์ SLA (เรียลไทม์)</div>
         <a href="/monitor#command"><span class="ico">🧭</span>ผู้บริหาร / หัวหน้างาน</a>
         <a href="/monitor#staff"><span class="ico">🚦</span>คิวปฏิบัติการ (เจ้าหน้าที่)</a>
         <a href="/monitor#reasons"><span class="ico">📝</span>สาเหตุความล่าช้า (CQI)</a>
         <a href="/board" target="_blank" rel="noopener"><span class="ico">📺</span>จอสถานะผู้ป่วย ↗</a>
         <a href="/monitor#settings"><span class="ico">⚙</span>ตั้งค่าเกณฑ์ SLA</a>
+        -->
       </nav>
       <div class="side-foot">
         <div class="user-chip"><div class="avatar" id="avatar">?</div><div><b id="userName">-</b><small id="userKind"></small></div></div>
@@ -73,14 +41,15 @@
       <div class="page-head">
         <div><h2 id="pageTitle">แดชบอร์ดการมารับบริการ</h2><p id="pageSub"></p></div>
         <div class="head-actions">
-          <button type="button" id="btnExclude" class="btn btn-light opd-only" title="เลือกห้องที่ไม่นำมาคิดเวลา เช่น ห้องให้เลือด / หัตถการ">🚫 ห้องที่ไม่นับเวลา <span class="badge gray" id="exCount">0</span></button>
-          <button type="button" id="btnPrint" class="btn btn-light opd-only" title="พิมพ์สรุปยอดผู้รับบริการ เฉพาะห้องที่นำมาคิดเวลา">🖨 พิมพ์สรุป</button>
-          <button type="button" id="btnAbout" class="btn btn-light">ℹ About · คิดจากอะไร</button>
+          <button type="button" id="btnExclude" class="btn btn-light opd-only hist-only" title="เลือกห้องที่ไม่นำมาคิดเวลา เช่น ห้องให้เลือด / หัตถการ">🚫 ห้องที่ไม่นับเวลา <span class="badge gray" id="exCount">0</span></button>
+          <button type="button" id="btnPrint" class="btn btn-light opd-only hist-only" title="พิมพ์สรุปยอดผู้รับบริการ เฉพาะห้องที่นำมาคิดเวลา">🖨 พิมพ์สรุป</button>
+          <button type="button" id="btnStageRefresh" class="btn btn-light stage-only hidden">⟳ รีเฟรช</button>
+          <button type="button" id="btnAbout" class="btn btn-light hist-only">ℹ About · คิดจากอะไร</button>
         </div>
       </div>
 
       <!-- ตัวกรองใช้ร่วมกันทุกเมนู (จุดบริการ/ผู้ป่วยนัด เฉพาะเมนู OPD) -->
-      <div class="card filters" style="margin-bottom:16px">
+      <div class="card filters hist-only" style="margin-bottom:16px">
         <div class="f"><label for="dStart">วันที่เริ่มต้น</label><input type="date" id="dStart"></div>
         <div class="f"><label for="dEnd">วันที่สิ้นสุด</label><input type="date" id="dEnd"></div>
         <div class="f grow opd-only">
@@ -113,40 +82,18 @@
       <!-- เมนู 1: แดชบอร์ด -->
       <section id="view-dashboard">
         <div class="kpis" id="kpis"></div>
-        <div class="grid-2">
-          <div class="card">
-            <div class="card-title">จำนวนผู้รับบริการแยกตามจุดบริการ</div>
-            <div class="card-sub">เรียงจากมากไปน้อย · จุดที่เลือกแสดงสีเข้ม</div>
-            <div class="hbars" id="chartDep"></div>
-          </div>
-          <div class="card">
-            <div class="card-title">ระยะเวลาเฉลี่ยรวมต่อคน แยกตามจุดบริการ</div>
-            <div class="card-sub">เส้นประสีแดง = 2 ชั่วโมง · <span style="color:var(--danger)">แท่งสีแดง ⚠ = เฉลี่ยเกิน 2 ชั่วโมง</span></div>
-            <div class="hbars" id="chartAvg"></div>
-          </div>
-        </div>
-        <div class="card" style="margin-top:16px">
-          <div class="card-title">จำนวนผู้มารับบริการตามช่วงเวลา (<span id="hourBasis">เวลาเปิดบริการ</span>)</div>
-          <div class="card-sub"><span id="hourSub">ทุกจุดบริการ</span> · เทียบ ไม่เกิน 2 ชม. กับ เกิน 2 ชม. ในแต่ละชั่วโมง</div>
-          <div class="legend chart-legend">
-            <span><i style="background:var(--ok-bar)"></i>ไม่เกิน 2 ชม. <b id="hourOkSum">0</b></span>
-            <span><i style="background:var(--over-bar)"></i>⚠ เกิน 2 ชม. <b id="hourOverSum">0</b></span>
-            <span class="muted" id="hourUnknown"></span>
-          </div>
-          <div class="vbars pair" id="chartHour"></div>
-          <div class="vaxis" id="axisHour"></div>
-        </div>
       </section>
 
       <!-- เมนู 3: ห้องฉุกเฉิน (ER) -->
       <section id="view-er" class="hidden">
         <div class="kpis" id="erKpis"></div>
-        <div class="card" style="margin-bottom:16px">
+        <div class="card" data-collapse="erLevels" style="margin-bottom:16px">
           <div class="card-title">แยกตามระดับคัดแยก (Triage)</div>
           <div class="card-sub">จำนวนผู้ป่วยและระยะเวลาเฉลี่ยรวม (เข้า ER ถึงออกจาก ER) ของแต่ละระดับ</div>
           <div class="levels" id="erLevels"></div>
         </div>
-        <div class="card">
+        <div class="card" data-collapse="erList">
+          <div class="card-title">รายชื่อผู้ป่วยห้องฉุกเฉิน</div>
           <div class="toolbar">
             <div class="toolbar-left">
               <input class="search" id="erSearch" placeholder="ค้นหา HN / ชื่อ-สกุล ในตาราง">
@@ -175,10 +122,34 @@
         </div>
       </section>
 
+      <!-- คิวเรียลไทม์ตามขั้นตอน: ก่อนพบแพทย์ / ห้องตรวจแพทย์ / หลังพบแพทย์ / ห้องจ่ายยา (ใช้ section เดียวกัน) -->
+      <section id="view-stage" class="hidden">
+        <div class="card stage-tools">
+          <div class="toolbar">
+            <div class="toolbar-left">
+              <input class="search" id="stageSearch" placeholder="ค้นหา HN / ชื่อ-สกุล / QN / คิว">
+              <div class="combo stage-combo" id="stageRoomCombo" title="กรองตามห้องที่ผู้ป่วยอยู่ตอนนี้ (ovst.cur_dep) · ระบบจำห้องที่เลือกไว้ตาม user ที่ login แยกแต่ละเมนู">
+                <input id="stageRoomInput" placeholder="ทุกห้อง — พิมพ์เพื่อค้นหา" autocomplete="off">
+                <button type="button" class="clear" title="ล้าง (ดูทุกห้อง)">×</button>
+                <div class="combo-list" role="listbox"></div>
+              </div>
+              <label class="check-appt" title="ไม่นับคนที่มีใบสั่ง Lab (lab_head) หรือ X-ray (xray_head) ใน visit นี้">
+                <input type="checkbox" id="stageNoInv"> 🔬 นับเฉพาะคนที่ไม่มี Lab / X-ray
+              </label>
+            </div>
+            <div class="legend"><span id="stageUpdated"></span><button type="button" id="btnStageAbout" class="btn btn-light btn-sm">ℹ About เมนูนี้</button></div>
+          </div>
+        </div>
+        <div class="stage-board" id="stageBoard"></div>
+        <div class="card stage-unknown hidden" id="stageUnknown"></div>
+        <div class="note" id="stageNote"></div>
+      </section>
+
       <!-- เมนู 2: ข้อมูลผู้รับบริการ -->
       <section id="view-visits" class="hidden">
         <div class="kpis kpis-3" id="visitKpis"></div>
-        <div class="card">
+        <div class="card" data-collapse="visitList">
+          <div class="card-title">รายชื่อผู้มารับบริการ <span class="muted" id="visitListCount"></span></div>
           <div class="toolbar">
             <div class="toolbar-left">
               <input class="search" id="rowSearch" placeholder="ค้นหา HN / ชื่อ-สกุล ในตาราง">
@@ -187,7 +158,7 @@
             </div>
             <div class="legend">
               <span><i style="background:var(--danger-bg);border:1px solid #f5c6c5"></i>⚠ เกิน 2 ชั่วโมง</span>
-              <span>ตัวเลขเล็ก = เวลาของแต่ละช่วง: <span id="legendNurse">ซักประวัติ นับจากมาถึง</span> · แพทย์ นับจากซักประวัติเสร็จ · จ่ายยา นับจากแพทย์ตรวจเสร็จ</span>
+              <span>ตัวเลขเล็ก = เวลาของแต่ละช่วง: <span id="legendNurse">ก่อนพบแพทย์ นับจากเปิด visit</span> · ห้องตรวจแพทย์ นับจากซักประวัติเสร็จ · หลังพบแพทย์ นับจากแพทย์ตรวจเสร็จ · ห้องจ่ายยา นับจากออกคิวรับยา</span>
             </div>
           </div>
           <div class="table-wrap">
@@ -195,14 +166,39 @@
               <thead>
                 <tr>
                   <th class="c">#</th><th class="sortable" data-sort="visit">วันที่รับบริการ</th><th class="c sortable" data-sort="visit">เวลาเปิดบริการ</th><th class="sortable" data-sort="hn">HN</th><th class="sortable" data-sort="ptname">ชื่อ-สกุล</th><th class="sortable" data-sort="department">จุดบริการ</th>
-                  <th class="c sortable" data-sort="wait_nurse">พยาบาลซักประวัติ</th><th class="c sortable" data-sort="wait_doctor">แพทย์ตรวจ</th><th class="c sortable" data-sort="wait_drug">จ่ายยา</th><th class="num sortable" data-sort="total_min">ระยะเวลารวม</th>
+                  <th class="c sortable" data-sort="wait_nurse" title="เปิด visit → เริ่มซักประวัติ">ก่อนพบแพทย์</th><th class="c sortable" data-sort="wait_doctor" title="ซักประวัติเสร็จ → แพทย์เริ่มตรวจ">ห้องตรวจแพทย์</th><th class="c sortable" data-sort="wait_post" title="แพทย์ตรวจเสร็จ → หลังพบแพทย์บันทึก">หลังพบแพทย์</th><th class="c sortable" data-sort="wait_drug" title="ออกคิวรับยา → จ่ายยา">ห้องจ่ายยา</th><th class="num sortable" data-sort="total_min">ระยะเวลารวม</th>
                 </tr>
               </thead>
-              <tbody id="tbody"><tr><td colspan="10" class="empty">กด “แสดงข้อมูล”</td></tr></tbody>
+              <tbody id="tbody"><tr><td colspan="11" class="empty">กด “แสดงข้อมูล”</td></tr></tbody>
               <tfoot id="tfoot"></tfoot>
             </table>
           </div>
           <div class="note" id="srcNote"></div>
+        </div>
+        <div class="visit-charts">
+          <div class="grid-2">
+            <div class="card" data-collapse="chartDep">
+              <div class="card-title">จำนวนผู้รับบริการแยกตามจุดบริการ</div>
+              <div class="card-sub">เรียงจากมากไปน้อย · จุดที่เลือกแสดงสีเข้ม</div>
+              <div class="hbars" id="chartDep"></div>
+            </div>
+            <div class="card" data-collapse="chartAvg">
+              <div class="card-title">ระยะเวลาเฉลี่ยรวมต่อคน แยกตามจุดบริการ</div>
+              <div class="card-sub">เส้นประสีแดง = 2 ชั่วโมง · <span style="color:var(--danger)">แท่งสีแดง ⚠ = เฉลี่ยเกิน 2 ชั่วโมง</span></div>
+              <div class="hbars" id="chartAvg"></div>
+            </div>
+          </div>
+          <div class="card" data-collapse="chartHour" style="margin-top:16px">
+            <div class="card-title">จำนวนผู้มารับบริการตามช่วงเวลา (<span id="hourBasis">เวลาเปิดบริการ</span>)</div>
+            <div class="card-sub"><span id="hourSub">ทุกจุดบริการ</span> · เทียบ ไม่เกิน 2 ชม. กับ เกิน 2 ชม. ในแต่ละชั่วโมง</div>
+            <div class="legend chart-legend">
+              <span><i style="background:var(--ok-bar)"></i>ไม่เกิน 2 ชม. <b id="hourOkSum">0</b></span>
+              <span><i style="background:var(--over-bar)"></i>⚠ เกิน 2 ชม. <b id="hourOverSum">0</b></span>
+              <span class="muted" id="hourUnknown"></span>
+            </div>
+            <div class="vbars pair" id="chartHour"></div>
+            <div class="vaxis" id="axisHour"></div>
+          </div>
         </div>
       </section>
     </main>
@@ -243,7 +239,7 @@
       </div>
       <div class="modal-body">
         <div class="about-opd">
-        <p class="about-lead">ผู้ป่วยนอก (OPD) · เมนู <b>แดชบอร์ด</b> และ <b>ข้อมูลผู้มารับบริการ</b> ใช้ข้อมูลชุดเดียวกันและคิดเวลาแบบเดียวกัน (ไม่รวมผู้ป่วยห้องฉุกเฉิน)</p>
+        <p class="about-lead">ผู้ป่วยนอก (OPD) · เมนู <b>แดชบอร์ด</b> และ <b>แดชบอร์ดข้อมูลผู้มารับบริการ OPD</b> ใช้ข้อมูลชุดเดียวกันและคิดเวลาแบบเดียวกัน (ไม่รวมผู้ป่วยห้องฉุกเฉิน)</p>
 
         <h4>ที่มาของเวลาแต่ละจุด (HOSxP)</h4>
         <table class="about-table">
@@ -268,9 +264,10 @@
         <ul>
           <li><b>ตัวเลขเล็กใต้เวลา = เวลาของแต่ละช่วง</b> (ไม่ได้นับจากเวลามาถึงทุกช่อง)
             <ul>
-              <li>OPD · พยาบาลซักประวัติ = เวลามาถึง → เริ่มซักประวัติ</li>
-              <li>OPD · แพทย์ตรวจ = <b>ซักประวัติเสร็จ</b> (<code>OPD-SCREEN</code> เวลาสิ้นสุดรอบแรก) → แพทย์เริ่มตรวจ</li>
-              <li>OPD · จ่ายยา = <b>แพทย์ตรวจเสร็จ</b> (<code>OPD-DOCTOR</code> เวลาสิ้นสุดครั้งสุดท้าย) → ได้รับยา</li>
+              <li>OPD · ก่อนพบแพทย์ = เปิด visit → เริ่มซักประวัติ</li>
+              <li>OPD · ห้องตรวจแพทย์ = <b>ซักประวัติเสร็จ</b> (<code>OPD-SCREEN</code> เวลาสิ้นสุดรอบแรก) → แพทย์เริ่มตรวจ</li>
+              <li>OPD · หลังพบแพทย์ = <b>แพทย์ตรวจเสร็จ</b> (<code>OPD-DOCTOR</code> เวลาสิ้นสุดครั้งสุดท้าย) → ห้องหลังพบแพทย์บันทึก · ไม่ได้ไปห้องหลังพบแพทย์ = ว่าง</li>
+              <li>OPD · ห้องจ่ายยา = <b>ออกคิวรับยา</b> (<code>app_queue_opd.issued_at</code>) → ได้รับยา · ไม่มีคิว นับจากหลังพบแพทย์บันทึก · ไม่มีทั้งคู่ นับจากแพทย์ตรวจเสร็จ</li>
               <li>ถ้าไม่มีเวลาเสร็จของขั้นก่อนหน้า ใช้เวลาเริ่มของขั้นนั้น หรือย้อนไปขั้นก่อน ใต้ตัวเลขจะบอกว่า “จาก…” จุดไหน</li>
               <li>ถ้าขั้นถัดไปเริ่ม <b>ก่อน</b> ขั้นก่อนหน้าเสร็จ จะแสดงป้าย <span class="badge overlap">เวลาทับซ้อน</span> และไม่นำมาคิดเฉลี่ย</li>
               <li><b>คนไข้ไม่มียา</b> (ใน <code>opitemrece</code> ของ vn นั้น ไม่มีหมวด <code>income</code> 03 ค่ายาและสารอาหารทางเส้นเลือด / 04 ค่ายากลับบ้าน / 17 ค่ายานอกบัญชียาหลักฯ และไม่มีเวลาจ่ายยา) = ช่องจ่ายยาแสดง <span class="badge nodrug">ไม่มียา</span> เวลา 0 · นับว่ารับบริการครบ โดยระยะเวลารวมจบที่แพทย์ตรวจเสร็จ · ค่าเฉลี่ยช่องจ่ายยาคิดเฉพาะคนที่มียา</li>
@@ -373,6 +370,17 @@
         <p class="about-muted"><code>ovst_service_time</code> OPD-ER (เวลาเปิด–ปิด chart), <code>er_nursing_detail.arrive_time</code> (ว่าง), <code>opdscreen.begintime</code></p>
         </div>
       </div>
+    </div>
+  </div>
+
+  <!-- About ของเมนูคิวตามขั้นตอน (ก่อนพบแพทย์ / ห้องตรวจแพทย์ / หลังพบแพทย์ / ห้องจ่ายยา) -->
+  <div class="modal" id="stageAboutModal" aria-hidden="true">
+    <div class="modal-box stage-about-box" role="dialog" aria-labelledby="stageAboutTitle">
+      <div class="modal-head">
+        <h3 id="stageAboutTitle">ℹ About</h3>
+        <button type="button" class="modal-x" data-close title="ปิด">×</button>
+      </div>
+      <div class="modal-body" id="aboutStageNow"></div>
     </div>
   </div>
 

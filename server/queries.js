@@ -9,6 +9,8 @@
 //   ovst_seq.rx_queue_time, opitemrece.rxtime — ไม่ใช่เวลาเริ่มบริการจริง
 // ทุกค่าเป็น timestamp เต็ม จึงคำนวณข้ามเที่ยงคืนได้ถูกต้อง
 
+const { maskId, maskFullName } = require('./mask');
+
 const SVC = ['ovst_service_time.service_begin_datetime', 'ovst_service_time.service_end_datetime', 'ovst_service_time.ovst_service_time_type_code'];
 const svc = (agg, col, type) =>
   `(SELECT ${agg}(s.${col}) FROM ovst_service_time s WHERE s.vn = o.vn AND s.ovst_service_time_type_code = '${type}')`;
@@ -33,6 +35,15 @@ const svcDep = (agg, col) =>
 const NURSE_DEP = svcDep('MIN', 'service_begin_datetime');
 const NURSE_DEP_END = svcDep('MIN', 'service_end_datetime');
 const DOCTOR_END = svc('MAX', 'service_end_datetime', 'OPD-DOCTOR');
+// ตรงกับเมนูคิว 4 กลุ่ม
+//   หลังพบแพทย์บันทึก = OPD-SCREEN (เวลาสิ้นสุด หรือเริ่ม) ที่ห้อง "…หลังพบแพทย์…" / "…หลังตรวจ…"
+//   ออกคิวรับยา       = app_queue_opd.issued_at (sys_id 25 คิวห้องจ่ายยา)
+const POST_REQ = [...SVC, 'ovst_service_time.depcode'];
+const POST_DONE = `(SELECT MAX(COALESCE(s.service_end_datetime, s.service_begin_datetime)) FROM ovst_service_time s
+  JOIN kskdepartment kp ON kp.depcode = s.depcode
+  WHERE s.vn = o.vn AND s.ovst_service_time_type_code = 'OPD-SCREEN' AND (kp.department LIKE '%หลังพบแพทย์%' OR kp.department LIKE '%หลังตรวจ%'))`;
+const RXQ_REQ = ['app_queue_opd.issued_at', 'app_queue_opd.sys_id', 'app_queue_opd.vn'];
+const RX_QUEUE = '(SELECT MIN(a.issued_at) FROM app_queue_opd a WHERE a.vn = o.vn AND a.sys_id = 25)';
 
 // ระยะเวลาระหว่าง 2 จุด (นาที) · ติดลบ = เวลาทับซ้อน · เกิน 24 ชม. = ลงข้อมูลผิด
 function span(from, to) {
@@ -120,7 +131,7 @@ function resetDetection() { haveCols = null; }
 
 async function loadColumns(run) {
   if (haveCols) return haveCols;
-  const all = [NURSE, DOCTOR, ...Object.values(DRUG_OPTIONS), { requires: ER_TABLES }, { requires: HAS_DRUG_REQ }, { requires: QUEUE_TABLES }, ...INVEST].flatMap((x) => x.requires);
+  const all = [NURSE, DOCTOR, ...Object.values(DRUG_OPTIONS), { requires: ER_TABLES }, { requires: HAS_DRUG_REQ }, { requires: QUEUE_TABLES }, { requires: POST_REQ }, { requires: RXQ_REQ }, ...INVEST].flatMap((x) => x.requires);
   const tables = [...new Set(all.map((x) => x.split('.')[0]))];
   let cols = [];
   try {
@@ -263,10 +274,12 @@ async function visits(run, { start, end, dep, appt, fromScreen, noInv, cutDep })
   const depScreen = fromScreen && src.nurse && have.has('ovst_service_time.depcode');
   const rows = await run(
     `SELECT o.vn, o.hn, o.vstdate, o.vsttime, o.main_dep, k.department,
-            CONCAT(COALESCE(p.pname,''), COALESCE(p.fname,''), ' ', COALESCE(p.lname,'')) AS ptname,
+            p.pname, p.fname, p.lname,
             ${src.nurse ? src.nurse.expr : 'NULL'} AS nurse_time, ${src.doctor ? src.doctor.expr : 'NULL'} AS doctor_time,
             ${src.nurse ? NURSE_END : 'NULL'} AS nurse_end, ${src.doctor ? DOCTOR_END : 'NULL'} AS doctor_end,
             ${QUEUE_TABLES.every((c) => have.has(c)) ? NURSE_QUEUE : 'NULL'} AS nurse_queue,
+            ${POST_REQ.every((c) => have.has(c)) ? POST_DONE : 'NULL'} AS post_done,
+            ${RXQ_REQ.every((c) => have.has(c)) ? RX_QUEUE : 'NULL'} AS rx_queue_at,
             ${depScreen ? `${NURSE_DEP} AS nurse_dep, ${NURSE_DEP_END} AS nurse_dep_end,` : ''}
             ${noInv ? INVEST_KINDS.map((k) => `CASE WHEN ${investCond(have, k)} THEN 1 ELSE 0 END AS inv_${k},`).join('\n            ') : ''}
             ${hasDrugCol(have)} AS has_drug${drugCols ? ', ' + drugCols : ''}
@@ -312,21 +325,25 @@ async function visits(run, { start, end, dep, appt, fromScreen, noInv, cutDep })
     const ends = [fromScreen ? null : tn, td, tr, noDrug ? toMinutes(r.doctor_end, vstdate) : null].filter((x) => diff(x) !== null);
     const total = ends.length ? diff(Math.max(...ends)) : null;
     return {
-      vn: r.vn, hn: r.hn, vstdate, vsttime: hhmm(r.vsttime), start_time: fromScreen ? hhmm(nurseVal) : hhmm(r.vsttime),
+      vn: maskId(r.vn), hn: maskId(r.hn), vstdate, vsttime: hhmm(r.vsttime), start_time: fromScreen ? hhmm(nurseVal) : hhmm(r.vsttime),
       depcode: r.main_dep, department: r.department || (r.main_dep ? `(${r.main_dep})` : '-'),
-      ptname: (r.ptname || '').trim(),
+      ptname: maskFullName(r.pname, r.fname, r.lname),
       nurse_time: hhmm(nurseVal), nurse_src: nurseSrc, doctor_time: hhmm(r.doctor_time), drug_time: hhmm(drugVal), drug_src: di >= 0 ? drugs[di].short : null, no_drug: noDrug,
       // ตัวเลขเล็กใต้เวลา = ระยะเวลาของแต่ละช่วง
       //   ซักประวัติ = มาถึง -> เริ่มซักประวัติ
       //   แพทย์      = ซักประวัติเสร็จ -> แพทย์เริ่มตรวจ (ไม่มีเวลาเสร็จ ใช้เวลาเริ่มซักประวัติ / มาถึง)
-      //   จ่ายยา     = แพทย์ตรวจเสร็จ -> ได้รับยา (ไม่มีเวลาเสร็จ ใช้เวลาเริ่มตรวจ / ซักประวัติ / มาถึง)
+      //   หลังพบแพทย์ = แพทย์ตรวจเสร็จ -> หลังพบแพทย์บันทึก (ไม่มีเวลาเสร็จ ใช้เวลาเริ่มตรวจ)
+      //   จ่ายยา     = ออกคิวรับยา -> ได้รับยา · ไม่มีคิว ใช้หลังพบแพทย์บันทึก · ไม่มีทั้งคู่ ใช้แพทย์ตรวจเสร็จ / เริ่มตรวจ / ซักประวัติ / มาถึง
       ...(() => {
+        const tp = toMinutes(r.post_done, vstdate), tq = toMinutes(r.rx_queue_at, vstdate);
         const sd = span(firstOf(tnE, tn, t0), td);
-        const sr = span(firstOf(tdE, td, tnE, tn, t0), tr);
+        const sp = span(firstOf(tdE, td), tp);
+        const sr = span(firstOf(tq, tp, tdE, td, tnE, tn, t0), tr);
         return {
+          post_time: hhmm(r.post_done), wait_post: sp.min, post_from: tdE !== null ? 'แพทย์ตรวจเสร็จ' : 'แพทย์เริ่มตรวจ', post_overlap: sp.overlap,
           wait_nurse: fromScreen ? null : diff(tn), wait_doctor: sd.min, wait_drug: noDrug ? 0 : sr.min,
           doctor_from: tnE !== null ? 'ซักประวัติเสร็จ' : tn !== null ? 'เริ่มซักประวัติ' : 'มาถึง',
-          drug_from: tdE !== null ? 'แพทย์ตรวจเสร็จ' : td !== null ? 'แพทย์เริ่มตรวจ' : tnE !== null ? 'ซักประวัติเสร็จ' : tn !== null ? 'เริ่มซักประวัติ' : 'มาถึง',
+          drug_from: tq !== null ? 'ออกคิวรับยา' : tp !== null ? 'หลังพบแพทย์บันทึก' : tdE !== null ? 'แพทย์ตรวจเสร็จ' : td !== null ? 'แพทย์เริ่มตรวจ' : tnE !== null ? 'ซักประวัติเสร็จ' : tn !== null ? 'เริ่มซักประวัติ' : 'มาถึง',
           doctor_overlap: sd.overlap, drug_overlap: sr.overlap,
           nurse_end: hhmm(nurseEnd), doctor_end: hhmm(r.doctor_end),
         };
@@ -345,6 +362,7 @@ async function visits(run, { start, end, dep, appt, fromScreen, noInv, cutDep })
     count: items.length,
     avg_nurse: avg(items.map((x) => x.wait_nurse)),
     avg_doctor: avg(items.map((x) => x.wait_doctor)),
+    avg_post: avg(items.map((x) => x.wait_post)),
     avg_drug: avg(items.map((x) => (x.no_drug ? null : x.wait_drug))),
     avg_total: avg(items.map((x) => x.total_min)),
     over_count: items.filter((x) => x.over).length,
@@ -441,7 +459,7 @@ async function erVisits(run, { start, end }) {
   const rows = await run(
     `SELECT e.vn, o.hn, e.vstdate, e.enter_er_time, o.vsttime, e.er_emergency_level_id AS level_id,
             ${hasLevel ? 'l.er_emergency_level_name' : 'NULL'} AS level_name,
-            CONCAT(COALESCE(p.pname,''), COALESCE(p.fname,''), ' ', COALESCE(p.lname,'')) AS ptname,
+            p.pname, p.fname, p.lname,
             e.triage_datetime AS triage_main,
             ${hasHist ? '(SELECT MIN(h.assessment_datetime) FROM er_regist_triage_history h WHERE h.vn = e.vn)' : 'NULL'} AS triage_hist,
             e.doctor_tx_time, ${src.doctor ? DOCTOR_END : 'NULL'} AS doctor_end, e.finish_time, e.leave_datetime,
@@ -478,8 +496,8 @@ async function erVisits(run, { start, end }) {
     const total = outOk ? diff(labOk ? Math.max(to, tl) : to) : ends.length ? diff(Math.max(...ends)) : null;
     const crit = erCriterion(r.level_id, { triage: diff(tt), doctor: diff(td), total });
     return {
-      vn: r.vn, hn: r.hn, vstdate, enter_time: timeLabel(startVal, vstdate),
-      ptname: (r.ptname || '').trim(),
+      vn: maskId(r.vn), hn: maskId(r.hn), vstdate, enter_time: timeLabel(startVal, vstdate),
+      ptname: maskFullName(r.pname, r.fname, r.lname),
       level_id: r.level_id, level_name: r.level_name || (r.level_id ? `ระดับ ${r.level_id}` : null),
       triage_time: timeLabel(triageVal, vstdate), triage_src: present(r.triage_main) ? null : present(r.triage_hist) ? 'ประวัติคัดแยก' : null,
       doctor_time: timeLabel(r.doctor_tx_time, vstdate),

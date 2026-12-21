@@ -23,7 +23,7 @@
 
   function done(r) {
     API.S.save(r);
-    location.href = '/index';
+    location.href = '/index#visits';
   }
 
   // ลิงก์จาก Dashboard ที่แนบ ?bms-session-id= มา: ไม่ใช้แล้ว ตัดพารามิเตอร์ทิ้งแล้วให้ login ปกติ
@@ -38,7 +38,7 @@
 
   // ถ้ายังมี session อยู่ ให้เข้าหน้าหลักเลย
   if (API.S.session) {
-    API.get('/api/auth/me').then(() => (location.href = '/index')).catch(() => API.S.clear());
+    API.get('/api/auth/me').then(() => (location.href = '/index#visits')).catch(() => API.S.clear());
   }
 
   document.getElementById('loginForm').addEventListener('submit', async (ev) => {

@@ -15,9 +15,11 @@ const fs = require('fs');
 const path = require('path');
 const config = require('./config');
 const Q = require('./queries');
+const { maskId, maskFullName } = require('./mask');
 
 const SETTINGS_FILE = path.join(config.DATA_DIR, 'opd-monitor.json');
 const REASONS_FILE = path.join(config.DATA_DIR, 'opd-delay-reasons.json');
+const STAGE_ROOM_FILE = path.join(config.DATA_DIR, 'stage-rooms.json'); // ห้องที่แต่ละ user เลือกไว้ในเมนูคิวตามขั้นตอน
 
 const PATHS = [
   { id: 'P1', label: 'Fast Track / รับยาซ้ำ', desc: 'นัดรับยาเดิม หรือเจาะเลือดล่วงหน้า และไม่มีสั่ง Lab / X-ray วันนี้' },
@@ -138,7 +140,8 @@ let have = null;
 const NEED = ['opd_dep_queue.queue_datetime', 'ovst_service_time.ovst_service_time_type_code', 'lab_head.confirm_report', 'lab_head.order_time',
   'xray_head.vn', 'xray_report.confirm', 'rx_dispenser_detail.rx_dispenser_datetime', 'ovstost.name', 'er_regist.vn', 'oapp.nextdate',
   'oapp.nexttime', 'oapp.is_refill', 'ovst.oqueue', 'ovst.cur_dep', 'ovst.pt_priority', 'pt_priority.name', 'rcpt_print.bill_date_time',
-  'opitemrece.income'];
+  'opitemrece.income', 'app_queue_opd.issued_at', 'app_queue_opd.sys_id', 'app_queue_opd.display', 'opd_qs_slot.queue_slot_number', 'opd_qs_slot.queue_datetime',
+  'doctor_operation.vn', 'doctor_operation.begin_date_time', 'doctor_operation.end_date_time'];
 async function columns(run) {
   if (have) return have;
   const tables = [...new Set(NEED.map((x) => x.split('.')[0]))];
@@ -212,6 +215,12 @@ async function dayRows(run, date) {
             ${svcT('MIN', 'service_begin_datetime', 'OPD-DOCTOR')} AS doctor_begin,
             ${svcT('MAX', 'service_end_datetime', 'OPD-DOCTOR')} AS doctor_end,
             ${svcT('MAX', 'service_end_datetime', 'OPD-FINANCE')} AS finance_end,
+            ${has('doctor_operation.end_date_time') && has('doctor_operation.begin_date_time') ? '(SELECT MAX(COALESCE(d.end_date_time, d.begin_date_time)) FROM doctor_operation d WHERE d.vn = o.vn)' : 'NULL'} AS proc_done,
+            ${svc ? `(SELECT MAX(COALESCE(s.service_end_datetime, s.service_begin_datetime)) FROM ovst_service_time s JOIN kskdepartment k ON k.depcode = s.depcode
+              WHERE s.vn = o.vn AND s.ovst_service_time_type_code = 'OPD-SCREEN' AND (k.department LIKE '%หลังพบแพทย์%' OR k.department LIKE '%หลังตรวจ%'))` : 'NULL'} AS post_done,
+            ${has('app_queue_opd.issued_at') && has('app_queue_opd.sys_id') ? '(SELECT MIN(a.issued_at) FROM app_queue_opd a WHERE a.vn = o.vn AND a.sys_id = 25)' : 'NULL'} AS rx_queue_at,
+            ${has('app_queue_opd.display') && has('app_queue_opd.sys_id') ? '(SELECT a.display FROM app_queue_opd a WHERE a.vn = o.vn AND a.sys_id = 25 ORDER BY a.issued_at LIMIT 1)' : 'NULL'} AS rx_queue_no,
+            ${has('opd_qs_slot.queue_slot_number') && has('opd_qs_slot.queue_datetime') ? '(SELECT s.queue_slot_number FROM opd_qs_slot s WHERE s.vn = o.vn ORDER BY s.queue_datetime DESC LIMIT 1)' : 'NULL'} AS slot_q,
             ${svc ? `(SELECT COUNT(DISTINCT s.depcode) FROM ovst_service_time s WHERE s.vn = o.vn AND s.ovst_service_time_type_code = 'OPD-DOCTOR')` : '0'} AS ndoc,
             ${dispense.length ? `COALESCE(${dispense.join(', ')})` : 'NULL'} AS dispensed,
             ${has('rcpt_print.bill_date_time') ? '(SELECT MAX(r.bill_date_time) FROM rcpt_print r WHERE r.vn = o.vn)' : 'NULL'} AS bill_time,
@@ -306,6 +315,8 @@ function buildCase(r, ctx) {
     labFirst: T(r.lab_first), labPendingSince: T(r.lab_pending_since), labLast: T(r.lab_last_report),
     hasDrug: Number(r.has_drug) === 1 || !!r.dispensed,
   };
+  const procAt = T(r.proc_done); // ทำหัตถการเสร็จล่าสุด (doctor_operation)
+  const examAt = m.doctorE ?? m.doctorB ?? procAt;
   const curDep = r.cur_dep === null || r.cur_dep === undefined ? '' : String(r.cur_dep).trim();
   const homeAt = T(homeTimes.get(vn));
   const statusCode = String(r.ovstost || '').trim();
@@ -367,6 +378,7 @@ function buildCase(r, ctx) {
   const segKey = waitResult ? 'lab' : SEG_OF_STATION[st] || null;
   const since = T(r.cur_since);
   let dwell = !done && since !== null && since <= now ? now - since : null;
+  const atPoint = dwell;
   if (waitResult && m.labPendingSince !== null && now >= m.labPendingSince) dwell = now - m.labPendingSince;
   const waitingFor = waitResult ? (flags.includes('lab') ? 'รอผล Lab' : 'รอผล X-ray')
     : ['reg', 'screen'].includes(st) && m.screenB === null ? 'รอซักประวัติ'
@@ -393,8 +405,8 @@ function buildCase(r, ctx) {
   }
 
   return {
-    vn, hn: r.hn, q: r.oqueue ?? null,
-    name: [r.pname, r.fname, ' ', r.lname].map((x) => x || '').join('').trim().replace(/\s+/g, ' '),
+    vn, hn: maskId(r.hn), q: r.oqueue ?? null,
+    name: maskFullName(r.pname, r.fname, r.lname),
     masked: maskName(r.pname, r.fname, r.lname), age, priority: r.priority_name || null,
     arrive: clock(arrive), start: clock(start), apptTime: hm(r.appt_time),
     main: r.main_name || r.main_dep || '-',
@@ -405,7 +417,26 @@ function buildCase(r, ctx) {
     remain: lim && elapsed !== null && !done ? r1(lim.sla - elapsed) : null,
     elapsed: r1(elapsed), pause: r1(pause), band, over, level, done, end: clock(end),
     action: level >= 2 ? ACTIONS[segKey || 'other'] : null,
-    seg, culprit, flags,
+    seg, culprit, flags, seen: m.doctorB !== null, atPoint: r1(atPoint),
+    hasInv: Number(r.lab_n) > 0 || Number(r.xray_n) > 0,
+    screened: m.screenB !== null, sinceVisit: !done && arrive !== null && arrive <= now ? r1(now - arrive) : null,
+    // ซักประวัติเสร็จ (OPD-SCREEN เวลาสิ้นสุดรอบแรก · ไม่มี ใช้เวลาเริ่ม) → ตอนนี้ — ใช้ในเมนูห้องตรวจแพทย์
+    screenDone: clock(m.screenE ?? m.screenB), screenNoEnd: m.screenB !== null && m.screenE === null,
+    sinceScreen: !done && (m.screenE ?? m.screenB) !== null && (m.screenE ?? m.screenB) <= now ? r1(now - (m.screenE ?? m.screenB)) : null,
+    examEnded: m.doctorE !== null,
+    // ตรวจเสร็จ (OPD-DOCTOR เวลาสิ้นสุดครั้งสุดท้าย · ไม่มี ใช้เวลาเริ่ม · ไม่มีเวลาตรวจเลย ใช้เวลาทำหัตถการเสร็จ doctor_operation) → ตอนนี้ — ใช้ในเมนูหลังพบแพทย์
+    examDone: clock(examAt), examNoEnd: m.doctorB !== null && m.doctorE === null,
+    examByProc: m.doctorB === null && m.doctorE === null && procAt !== null,
+    sinceExam: !done && examAt !== null && examAt <= now ? r1(now - examAt) : null,
+    // หลังพบแพทย์บันทึกแล้ว → ตอนนี้ — ใช้ในเมนูห้องจ่ายยา
+    postDone: clock(T(r.post_done)), postSaved: T(r.post_done) !== null,
+    sincePost: !done && T(r.post_done) !== null && T(r.post_done) <= now ? r1(now - T(r.post_done)) : null,
+    hasDrug: m.hasDrug,
+    // ออกคิวจ่ายยา (app_queue_opd sys_id 25 = จ่ายยา OPD) → ตอนนี้ — ห้องจ่ายยาใช้เวลานี้ก่อนถ้ามี
+    rxQueueAt: clock(T(r.rx_queue_at)), rxQueueNo: r.rx_queue_no ?? null,
+    // คิว slot ของจุดบริการ (opd_qs_slot.queue_slot_number ล่าสุด เช่น AG040)
+    slotQ: r.slot_q ? String(r.slot_q).trim() : null,
+    sinceRxQueue: !done && T(r.rx_queue_at) !== null && T(r.rx_queue_at) <= now ? r1(now - T(r.rx_queue_at)) : null,
   };
 }
 
@@ -555,6 +586,86 @@ async function live(run) {
     breachFinished, homeDeps: homeDeps.map((d) => d.department),
     reasons: REASONS, segmentLabels: segLabel,
   };
+}
+
+// ---------- คิวเรียลไทม์แยกตามขั้นตอน (เมนูด้านซ้ายหน้า index) ----------
+// แบ่งจากห้องที่ผู้ป่วยอยู่ตอนนี้ (ovst.cur_dep → ชื่อห้อง): ห้องตรวจ / หลังพบแพทย์ / ห้องยา ตามชื่อห้อง
+// จุดอื่น (ลงทะเบียน ซักประวัติ Lab X-ray หัตถการ การเงิน ฯลฯ) ใช้ว่าพบแพทย์แล้วหรือยัง ตัดสินว่าอยู่ก่อนหรือหลังพบแพทย์
+const STAGES = [
+  { key: 'pre', label: 'ก่อนพบแพทย์', desc: 'ผู้ป่วยที่ยังไม่ได้ซักประวัติ · นับจากเวลาเปิด visit' },
+  { key: 'doctor', label: 'ห้องตรวจแพทย์', desc: 'ซักประวัติแล้ว ยังไม่ได้ตรวจ · นับจากเวลาซักประวัติเสร็จ' },
+  { key: 'post', label: 'หลังพบแพทย์', desc: 'ตรวจแล้ว ยังไม่มีบันทึกหลังพบแพทย์ · นับจากเวลาตรวจเสร็จ (ไม่มี ใช้เวลาทำหัตถการเสร็จ)' },
+  { key: 'rx', label: 'ห้องจ่ายยา', desc: 'หลังพบแพทย์บันทึกแล้ว ยังไม่ได้รับยา · นับจากเวลาหลังพบแพทย์บันทึก' },
+];
+const AFTER_DOCTOR_OST = ['97', '98', '99'];
+function stageOf(c) {
+  // ตรวจแล้ว = มีเวลาแพทย์เริ่มตรวจ (OPD-DOCTOR) หรือสถานะ visit เป็นหลังตรวจ (ovst.ovstost 97 รอชำระเงิน / 98 รอรับยา / 99 ตรวจแล้ว)
+  const after = c.seen || AFTER_DOCTOR_OST.includes(c.statusCode);
+  // ก่อนพบแพทย์ = ยังไม่ได้ซักประวัติ · ห้องตรวจแพทย์ = ซักประวัติแล้ว ยังไม่ได้ตรวจ
+  if (!after) return c.screened ? 'doctor' : 'pre';
+  // ห้องจ่ายยา = หลังพบแพทย์บันทึกแล้ว มียา ยังไม่ได้รับยา (ได้รับยาแล้ว = จบบริการ ถูกตัดออกตั้งแต่ต้น)
+  // หรืออยู่ห้องยาแล้ว (ovst.cur_dep) แม้ไม่มีบันทึกหลังพบแพทย์ (คลินิกที่ไม่มีจุดหลังพบแพทย์)
+  if (c.postSaved || (c.station === 'rx' && c.hasDrug)) return c.hasDrug ? 'rx' : null;
+  // กำลังตรวจอยู่ (เริ่มตรวจแล้ว ยังไม่บันทึกตรวจเสร็จ และสถานะยังไม่ใช่หลังตรวจ) — ยังไม่ถึงหลังพบแพทย์
+  if (c.examNoEnd && !AFTER_DOCTOR_OST.includes(c.statusCode)) return null;
+  // อยู่การเงินแล้ว (ovst.cur_dep ชื่อมี การเงิน / ชำระเงิน / เก็บเงิน) — ไม่แสดงในหลังพบแพทย์
+  if (c.station === 'finance') return null;
+  // หลังพบแพทย์ = ตรวจเสร็จแล้ว ยังไม่มีบันทึกของจุดหลังพบแพทย์
+  return 'post';
+}
+// ช่องตามเวลา: ก่อนพบแพทย์ = จากเปิด visit · ห้องตรวจแพทย์ = จากซักประวัติเสร็จ · หลังพบแพทย์ = จากตรวจเสร็จ · ห้องจ่ายยา = จากหลังพบแพทย์บันทึก
+// ปกติ ≤ 10 นาที · เฝ้าระวัง > 10 · เสี่ยง > 20 · เกินเวลา > 30
+const STAGE_LANES = [
+  { key: 'green', label: 'นั่งรอตามเวลาปกติ', max: 10 },
+  { key: 'yellow', label: 'นั่งรอเกิน 10 นาที', max: 20 },
+  { key: 'orange', label: 'นั่งรอเกิน 20 นาที', max: 30 },
+  { key: 'red', label: 'นั่งรอเกิน 30 นาที', max: null },
+];
+const laneOf = (w) => (w === null ? 'unknown' : (STAGE_LANES.find((l) => l.max !== null && w <= l.max) || STAGE_LANES[3]).key);
+async function stages(run) {
+  const today = localToday();
+  const { s, now, cases } = await computeDay(run, today);
+  const nd = nudgeStore();
+  // ใช้ชุดเดียวกับคิวปฏิบัติการ: ยังไม่จบ ไม่ใช่กลุ่มพิเศษ (P5) และไม่ค้างนานผิดปกติ
+  const list = cases.filter((c) => c.path !== 'P5' && !c.done && c.elapsed !== null && c.elapsed <= s.staleMin);
+  return {
+    today, now: clock(now), staleMin: s.staleMin,
+    lanes: STAGE_LANES.map((l, i) => ({ key: l.key, label: l.label, from: i ? STAGE_LANES[i - 1].max : 0, to: l.max })),
+    stages: STAGES.map((g) => {
+      const items = list.filter((c) => stageOf(c) === g.key)
+        // ก่อนพบแพทย์นับจากเวลาเปิด visit · เมนูอื่นนับจากเวลาที่จุดก่อนหน้าส่งคิวมา
+        .map((c) => { // ห้องจ่ายยา: เวลาออกคิวจ่ายยา → ไม่มี ใช้หลังพบแพทย์บันทึก → ไม่มี ใช้เวลาส่งคิวมาห้องยา
+          const w = { pre: c.sinceVisit, doctor: c.sinceScreen, post: c.sinceExam, rx: c.sinceRxQueue ?? c.sincePost ?? c.atPoint }[g.key]; return { ...c, wait: w, lane: laneOf(w), nudge: nd[c.vn] || null }; })
+        .sort((a, b) => (b.wait ?? -1) - (a.wait ?? -1) || b.elapsed - a.elapsed);
+      const counts = { green: 0, yellow: 0, orange: 0, red: 0, unknown: 0 };
+      for (const c of items) counts[c.lane]++;
+      const w = items.map((c) => c.wait);
+      return {
+        ...g, count: items.length, counts, avgWait: avgOf(w),
+        maxWait: items.some((c) => c.wait !== null) ? r1(Math.max(...w.filter((x) => x !== null))) : null, items,
+      };
+    }),
+  };
+}
+
+// ห้องที่เลือกไว้ในเมนูคิวตามขั้นตอน: จำแยกตาม user ที่ login (officer_login_name) และแยกตามเมนู
+const loginOf = (ctx) => (ctx && ctx.user && ctx.user.login ? String(ctx.user.login) : '');
+function stageRoomGet(run, p, ctx) {
+  const u = loginOf(ctx);
+  return u ? readJson(STAGE_ROOM_FILE, {})[u] || {} : {};
+}
+function stageRoomSave(run, { stage, code, name }, ctx) {
+  const u = loginOf(ctx);
+  if (!u) throw Object.assign(new Error('กรุณาเข้าสู่ระบบ'), { status: 401 });
+  if (!STAGES.some((g) => g.key === stage)) throw Object.assign(new Error('ไม่พบเมนู'), { status: 400 });
+  code = String(code ?? '').trim().slice(0, 100);
+  name = String(name ?? '').trim().slice(0, 200);
+  const all = readJson(STAGE_ROOM_FILE, {});
+  const mine = all[u] || {};
+  if (code) mine[stage] = { code, name }; else delete mine[stage];
+  all[u] = mine;
+  writeJson(STAGE_ROOM_FILE, all);
+  return mine;
 }
 
 // จอแสดงสถานะสำหรับผู้ป่วย: ชื่อปิดบัง ไม่มี HN / เวลา
@@ -721,4 +832,4 @@ function delaySave(run, { vn, reason, note, station }, ctx) {
 
 function resetDetection() { have = null; }
 
-module.exports = { live, board, journey, nudge, settingsGet, settingsSave, delayList, delaySave, resetDetection };
+module.exports = { live, stages, stageRoomGet, stageRoomSave, board, journey, nudge, settingsGet, settingsSave, delayList, delaySave, resetDetection };
