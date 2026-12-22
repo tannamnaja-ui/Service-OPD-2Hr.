@@ -1,6 +1,6 @@
 {
   "name": "service-opd-time",
-  "version": "1.4.1",
+  "version": "1.4.2",
   "description": "ระบบแสดงระยะเวลาของผู้รับบริการ OPD",
   "main": "server.js",
   "private": true,

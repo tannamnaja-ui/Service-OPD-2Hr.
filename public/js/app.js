@@ -113,7 +113,7 @@
 
   // ---------- views ----------
   let view = 'dashboard';
-  const STAGE_TITLES = { pre: 'ก่อนพบแพทย์', doctor: 'ห้องตรวจแพทย์', post: 'หลังพบแพทย์', rx: 'ห้องจ่ายยา' };
+  const STAGE_TITLES = { pre: 'ก่อนพบแพทย์', doctor: 'ห้องตรวจแพทย์', post: 'หลังพบแพทย์', rx: 'ห้องจ่ายยา', fin: 'การเงิน' };
   const isStage = (v) => Object.prototype.hasOwnProperty.call(STAGE_TITLES, v);
   const TITLES = { dashboard: 'แดชบอร์ดการมารับบริการ', visits: 'แดชบอร์ดข้อมูลผู้มารับบริการ OPD', er: 'ห้องฉุกเฉิน (ER)', appt: 'รายชื่อผู้ป่วยนัดหมาย', ...STAGE_TITLES };
   function setView(v) {
@@ -315,7 +315,11 @@
     rx: { who: 'คนที่ <b>มียา แต่ยังไม่ได้รับยา</b> — หลังพบแพทย์บันทึกแล้ว หรืออยู่ห้องยาแล้ว',
       start: '<b>ออกคิวยา</b>', startNote: 'ไม่มีคิว ใช้เวลาหลังพบแพทย์บันทึก · ไม่มีทั้งคู่ ใช้เวลาส่งคิวมาห้องยา',
       gone: 'ผู้จ่ายยาบันทึกจ่ายยา',
-      src: ['QN = <code>ovst.oqueue</code> · คิวรับยา = <code>app_queue_opd.display</code>', 'ออกคิวยา = <code>app_queue_opd.issued_at</code> (sys_id 25 จ่ายยา OPD)', 'จ่ายยา = <code>rx_dispenser_detail.rx_dispenser_datetime</code> (type 4 ผู้จ่ายยา)'] },
+      src: ['QN = <code>ovst.oqueue</code> · คิวรับยา = <code>app_queue_opd.display</code>', 'ออกคิวยา = <code>app_queue_opd.issued_at</code> (sys_id 25 จ่ายยา OPD)', 'กลับมาจากการเงิน = การเงินเสร็จแล้ว (OPD-FINANCE / ใบเสร็จ) และอยู่ห้องยา → นับใหม่จากเวลาส่งกลับมาห้องยา (<code>opd_dep_queue.queue_datetime</code>)', 'จ่ายยา = <code>rx_dispenser_detail.rx_dispenser_datetime</code> (type 4 ผู้จ่ายยา)'] },
+    fin: { who: 'คนที่ <b>ตรวจแล้ว และอยู่ห้องการเงินตอนนี้</b> — มียา: ห้องยาส่งมา · ไม่มียา: หลังพบแพทย์ส่งมา',
+      start: '<b>ถูกส่งมาการเงิน</b>', startNote: 'เวลาส่งคิวเข้าห้องการเงิน · ไม่มี: มียา ใช้เวลาออกคิวยา / ไม่มียา ใช้เวลาหลังพบแพทย์บันทึก (ไม่มี ใช้ตรวจเสร็จ)',
+      gone: 'การเงินส่งต่อไปจุดอื่น — มียา ส่งกลับห้องยา (ไปขึ้นเมนูห้องจ่ายยา ช่องแรก นับเวลาใหม่) · ไม่มียา ส่งออก / ส่งกลับบ้าน = จบ',
+      src: ['อยู่การเงิน = ห้องปัจจุบัน <code>ovst.cur_dep</code> ชื่อมีคำว่า การเงิน / ชำระเงิน / เก็บเงิน', 'ส่งมาการเงิน = <code>opd_dep_queue.queue_datetime</code> ของห้องการเงิน', 'การเงินเสร็จ = <code>ovst_service_time</code> (OPD-FINANCE) หรือ <code>rcpt_print.bill_date_time</code>', 'มียา = มีรายการยาใน <code>opitemrece</code>'] },
   };
   function stageAboutHtml(v) {
     const a = STAGE_ABOUT[v];
@@ -326,15 +330,17 @@
   }
   const laneRange = (l) => (l.to === null ? '' : l.from ? `เกิน ${l.from} – ${l.to} นาที` : `ไม่เกิน ${l.to} นาที`);
   function stageCard(c, w) {
-    const pre = view === 'pre', doc = view === 'doctor', post = view === 'post', rx = view === 'rx';
+    const pre = view === 'pre', doc = view === 'doctor', post = view === 'post', rx = view === 'rx', fin = view === 'fin';
     return `<div class="sb-card">
       <div class="sb-top"><b>${esc(c.name || '-')}</b><span class="sb-wait">${mins(w)}</span></div>
       <div class="sb-kind">${c.isAppt ? `<span class="sb-tag appt" title="มีใบนัด (oapp) วันนี้">📅 ผู้ป่วยนัด${c.apptTime ? ` ${esc(c.apptTime)} น.` : ''}</span>` : '<span class="sb-tag walk" title="ไม่มีใบนัดวันนี้">🚶 Walk-in</span>'}</div>
-      <div class="sb-qs">${c.q !== null && c.q !== undefined ? `<span class="sb-q" title="QN (ovst.oqueue)">QN ${esc(c.q)}</span>` : ''}${rx
+      <div class="sb-qs">${c.q !== null && c.q !== undefined ? `<span class="sb-q" title="QN (ovst.oqueue)">QN ${esc(c.q)}</span>` : ''}${fin ? `<span class="sb-q ${c.hasDrug ? 'rxq' : 'slot'}" title="มียา / ไม่มียา (opitemrece)">${c.hasDrug ? '💊 มียา' : 'ไม่มียา'}</span>` : ''}${rx || (fin && c.hasDrug)
         ? (c.rxQueueNo ? `<span class="sb-q rxq" title="คิวรับยา (app_queue_opd.display)">คิวยา ${esc(c.rxQueueNo)}</span>` : '')
         : (c.slotQ ? `<span class="sb-q slot" title="คิวจุดบริการ (opd_qs_slot.queue_slot_number)">${esc(c.slotQ)}</span>` : '')}</div>
       <div class="sb-sub">HN ${esc(c.hn)}${c.age !== null && c.age !== undefined ? ` · ${c.age} ปี` : ''}</div>
-      <div class="sb-sub">📍 ${esc(c.room)}${pre ? (c.arrive ? ` · เปิด visit ${esc(c.arrive)} น.` : '') : doc ? (c.screenDone ? ` · ซักประวัติเสร็จ ${esc(c.screenDone)} น.${c.screenNoEnd ? ' <small class="muted" title="ไม่มีเวลาซักประวัติเสร็จ ใช้เวลาเริ่มซักประวัติแทน">(เวลาเริ่ม)</small>' : ''}` : '') : post ? (c.examDone ? ` · ${c.examByProc ? 'ทำหัตถการเสร็จ' : 'ตรวจเสร็จ'} ${esc(c.examDone)} น.${c.examByProc ? ' <small class="muted" title="ไม่มีเวลาตรวจ ใช้เวลาทำหัตถการเสร็จแทน">(ไม่มีเวลาตรวจ)</small>' : ''}${c.examNoEnd ? ' <small class="muted" title="ไม่มีเวลาตรวจเสร็จ ใช้เวลาเริ่มตรวจแทน">(เวลาเริ่ม)</small>' : ''}` : '') : rx ? (c.rxQueueAt ? ` · ออกคิวยา ${esc(c.rxQueueAt)} น.` : c.postDone ? ` · หลังพบแพทย์บันทึก ${esc(c.postDone)} น.` : c.since ? ` · ส่งมาห้องยา ${esc(c.since)} น. <small class="muted" title="ไม่มีบันทึกหลังพบแพทย์ ใช้เวลาส่งคิวมาห้องยาแทน">(ไม่มีบันทึกหลังพบแพทย์)</small>` : '') : ''}</div>
+      <div class="sb-sub">📍 ${esc(c.room)}${pre ? (c.arrive ? ` · เปิด visit ${esc(c.arrive)} น.` : '') : doc ? (c.screenDone ? ` · ซักประวัติเสร็จ ${esc(c.screenDone)} น.${c.screenNoEnd ? ' <small class="muted" title="ไม่มีเวลาซักประวัติเสร็จ ใช้เวลาเริ่มซักประวัติแทน">(เวลาเริ่ม)</small>' : ''}` : '') : post ? (c.examDone ? ` · ${c.examByProc ? 'ทำหัตถการเสร็จ' : 'ตรวจเสร็จ'} ${esc(c.examDone)} น.${c.examByProc ? ' <small class="muted" title="ไม่มีเวลาตรวจ ใช้เวลาทำหัตถการเสร็จแทน">(ไม่มีเวลาตรวจ)</small>' : ''}${c.examNoEnd ? ' <small class="muted" title="ไม่มีเวลาตรวจเสร็จ ใช้เวลาเริ่มตรวจแทน">(เวลาเริ่ม)</small>' : ''}` : '') : rx && c.finBack ? ` · กลับจากการเงิน${c.since ? ` ${esc(c.since)} น.` : c.finDone ? ` (การเงินเสร็จ ${esc(c.finDone)} น.)` : ''} <small class="muted" title="การเงินส่งกลับห้องยา นับเวลาใหม่">(นับใหม่)</small>`
+        : fin ? ` · มาจาก${c.hasDrug ? 'ห้องยา' : 'หลังพบแพทย์'}${c.station !== 'finance' ? ' · <small class="muted" title="สถานะ visit = รอชำระเงิน แต่ห้องปัจจุบันยังไม่ใช่การเงิน">(สถานะรอชำระเงิน)</small>' : c.since ? ` · ส่งมา ${esc(c.since)} น.` : ''}${c.finDone ? ` · <b>ชำระแล้ว ${esc(c.finDone)} น.</b>` : ''}`
+        : rx ? (c.rxQueueAt ? ` · ออกคิวยา ${esc(c.rxQueueAt)} น.` : c.postDone ? ` · หลังพบแพทย์บันทึก ${esc(c.postDone)} น.` : c.since ? ` · ส่งมาห้องยา ${esc(c.since)} น. <small class="muted" title="ไม่มีบันทึกหลังพบแพทย์ ใช้เวลาส่งคิวมาห้องยาแทน">(ไม่มีบันทึกหลังพบแพทย์)</small>` : '') : ''}</div>
       ${c.apptDoctor ? `<div class="sb-sub sb-doc" title="แพทย์ผู้นัด (oapp.doctor)">👨‍⚕️ แพทย์ผู้นัด: ${esc(c.apptDoctor)}</div>` : ''}
       <div class="sb-st">${esc(c.waitingFor)}${c.nudge ? ` <span class="badge red" title="${esc(c.nudge.note || '')}">📣 ขอเร่ง ${esc(c.nudge.at)}</span>` : ''}</div>
     </div>`;
@@ -381,7 +387,7 @@
       </div>`).join('');
     const unk = by.unknown;
     $('stageUnknown').classList.toggle('hidden', !unk.length);
-    $('stageUnknown').innerHTML = unk.length ? `<div class="card-title">${view === 'pre' ? 'ไม่มีเวลาเปิด visit' : view === 'doctor' ? 'ไม่มีเวลาซักประวัติ' : 'ไม่มีเวลาตรวจ / หัตถการ'} ${num(unk.length)} ราย</div>
+    $('stageUnknown').innerHTML = unk.length ? `<div class="card-title">${view === 'pre' ? 'ไม่มีเวลาเปิด visit' : view === 'doctor' ? 'ไม่มีเวลาซักประวัติ' : view === 'fin' ? 'ไม่มีเวลาส่งมาการเงิน' : view === 'rx' ? 'ไม่มีเวลาเริ่มรอที่ห้องยา' : 'ไม่มีเวลาตรวจ / หัตถการ'} ${num(unk.length)} ราย</div>
       <div class="card-sub">${view === 'pre' ? 'ไม่มีเวลาเปิด visit (ovst.vsttime)' : view === 'doctor' ? 'ไม่มีเวลาซักประวัติที่ใช้ได้' : 'ไม่มีเวลาตรวจและเวลาทำหัตถการที่ใช้ได้'} จึงจัดเข้าช่องไม่ได้</div>
       <div class="sb-unknown-list">${unk.map((r) => stageCard(r.c, null)).join('')}</div>` : '';
     $('stageNote').innerHTML = `นับเวลาจาก ${STAGE_ABOUT[view].start} → ตอนนี้ · กด ℹ About เมนูนี้ เพื่อดูรายละเอียด`;

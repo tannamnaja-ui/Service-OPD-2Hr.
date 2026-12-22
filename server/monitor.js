@@ -210,6 +210,8 @@ async function dayRows(run, date) {
             ${has('ovst.pt_priority') ? 'o.pt_priority' : 'NULL'} AS pt_priority,
             ${has('pt_priority.name') ? '(SELECT pp.name FROM pt_priority pp WHERE pp.id = o.pt_priority)' : 'NULL'} AS priority_name,
             ${has('opd_dep_queue.queue_datetime') ? `(SELECT MAX(q.queue_datetime) FROM opd_dep_queue q WHERE q.vn = o.vn AND q.depcode = ${curDep})` : 'NULL'} AS cur_since,
+            ${has('opd_dep_queue.queue_datetime') ? `(SELECT MAX(q.queue_datetime) FROM opd_dep_queue q JOIN kskdepartment kf ON kf.depcode = q.depcode WHERE q.vn = o.vn
+              AND (kf.department LIKE '%การเงิน%' OR kf.department LIKE '%ชำระเงิน%' OR kf.department LIKE '%เก็บเงิน%'))` : 'NULL'} AS fin_queue_at,
             ${svcT('MIN', 'service_begin_datetime', 'OPD-SCREEN')} AS screen_begin,
             ${svcT('MIN', 'service_end_datetime', 'OPD-SCREEN')} AS screen_end,
             ${svcT('MIN', 'service_begin_datetime', 'OPD-DOCTOR')} AS doctor_begin,
@@ -440,6 +442,12 @@ function buildCase(r, ctx) {
     // คิว slot ของจุดบริการ (opd_qs_slot.queue_slot_number ล่าสุด เช่น AG040)
     slotQ: r.slot_q ? String(r.slot_q).trim() : null,
     sinceRxQueue: !done && T(r.rx_queue_at) !== null && T(r.rx_queue_at) <= now ? r1(now - T(r.rx_queue_at)) : null,
+    // การเงินเสร็จ (OPD-FINANCE เวลาสิ้นสุด · ไม่มี ใช้เวลาออกใบเสร็จ) · อยู่ห้องยาและการเงินเสร็จแล้ว = กลับมาจากการเงิน
+    // กลับมาจากการเงิน = อยู่ห้องยา และเคยถูกส่งไปการเงินแล้ว (มีคิวเข้าห้องการเงิน หรือการเงินบันทึกแล้ว)
+    finDone: clock(m.fin), finBack: st === 'rx' && (T(r.fin_queue_at) !== null || m.fin !== null),
+    // สถานะ visit 97 รอชำระเงิน และการเงินยังไม่บันทึก = ถูกส่งไปการเงินแล้ว (แม้ห้องปัจจุบันยังไม่เปลี่ยน)
+    toFinance: statusCode === '97' && m.fin === null,
+    sinceFin: !done && m.fin !== null && m.fin <= now ? r1(now - m.fin) : null,
   };
 }
 
@@ -598,7 +606,8 @@ const STAGES = [
   { key: 'pre', label: 'ก่อนพบแพทย์', desc: 'ผู้ป่วยที่ยังไม่ได้ซักประวัติ · นับจากเวลาเปิด visit' },
   { key: 'doctor', label: 'ห้องตรวจแพทย์', desc: 'ซักประวัติแล้ว ยังไม่ได้ตรวจ · นับจากเวลาซักประวัติเสร็จ' },
   { key: 'post', label: 'หลังพบแพทย์', desc: 'ตรวจแล้ว ยังไม่มีบันทึกหลังพบแพทย์ · นับจากเวลาตรวจเสร็จ (ไม่มี ใช้เวลาทำหัตถการเสร็จ)' },
-  { key: 'rx', label: 'ห้องจ่ายยา', desc: 'หลังพบแพทย์บันทึกแล้ว ยังไม่ได้รับยา · นับจากเวลาหลังพบแพทย์บันทึก' },
+  { key: 'rx', label: 'ห้องจ่ายยา', desc: 'หลังพบแพทย์บันทึกแล้ว ยังไม่ได้รับยา · นับจากเวลาออกคิวยา (กลับมาจากการเงิน นับใหม่จากเวลาส่งกลับมาห้องยา)' },
+  { key: 'fin', label: 'การเงิน', desc: 'ผู้ป่วยที่อยู่ห้องการเงินตอนนี้ · นับจากเวลาที่ถูกส่งมาการเงิน (มียา จากห้องยา · ไม่มียา จากหลังพบแพทย์)' },
 ];
 const AFTER_DOCTOR_OST = ['97', '98', '99'];
 function stageOf(c) {
@@ -606,6 +615,9 @@ function stageOf(c) {
   const after = c.seen || AFTER_DOCTOR_OST.includes(c.statusCode);
   // ก่อนพบแพทย์ = ยังไม่ได้ซักประวัติ · ห้องตรวจแพทย์ = ซักประวัติแล้ว ยังไม่ได้ตรวจ
   if (!after) return c.screened ? 'doctor' : 'pre';
+  // การเงิน = ตรวจแล้ว และอยู่ห้องการเงินตอนนี้ (ovst.cur_dep) · การเงินส่งต่อไปจุดอื่น = หลุดจากเมนูนี้เอง
+  // มียา: การเงินส่งกลับห้องยา → กลับไปเมนูห้องจ่ายยา · ไม่มียา: บันทึกใบเสร็จ / ส่งออก = จบ
+  if (c.station === 'finance' || c.toFinance) return 'fin';
   // ห้องจ่ายยา = หลังพบแพทย์บันทึกแล้ว มียา ยังไม่ได้รับยา (ได้รับยาแล้ว = จบบริการ ถูกตัดออกตั้งแต่ต้น)
   // หรืออยู่ห้องยาแล้ว (ovst.cur_dep) แม้ไม่มีบันทึกหลังพบแพทย์ (คลินิกที่ไม่มีจุดหลังพบแพทย์)
   if (c.postSaved || (c.station === 'rx' && c.hasDrug)) return c.hasDrug ? 'rx' : null;
@@ -638,7 +650,11 @@ async function stages(run) {
       const items = list.filter((c) => stageOf(c) === g.key)
         // ก่อนพบแพทย์นับจากเวลาเปิด visit · เมนูอื่นนับจากเวลาที่จุดก่อนหน้าส่งคิวมา
         .map((c) => { // ห้องจ่ายยา: เวลาออกคิวจ่ายยา → ไม่มี ใช้หลังพบแพทย์บันทึก → ไม่มี ใช้เวลาส่งคิวมาห้องยา
-          const w = { pre: c.sinceVisit, doctor: c.sinceScreen, post: c.sinceExam, rx: c.sinceRxQueue ?? c.sincePost ?? c.atPoint }[g.key]; return { ...c, wait: w, lane: laneOf(w), nudge: nd[c.vn] || null }; })
+          // ห้องจ่ายยา: กลับมาจากการเงินแล้ว = เริ่มนับใหม่จากเวลาส่งกลับมาห้องยา (ไม่มี ใช้เวลาการเงินเสร็จ)
+          // การเงิน: เวลาที่ถูกส่งมาการเงิน (opd_dep_queue) · ไม่มี: มียา ใช้ออกคิวยา / ไม่มียา ใช้หลังพบแพทย์บันทึก → ตรวจเสร็จ
+          const w = { pre: c.sinceVisit, doctor: c.sinceScreen, post: c.sinceExam,
+            rx: c.finBack ? c.atPoint ?? c.sinceFin : c.sinceRxQueue ?? c.sincePost ?? c.atPoint,
+            fin: (c.station === 'finance' ? c.atPoint : null) ?? (c.hasDrug ? c.sinceRxQueue ?? c.sincePost : c.sincePost ?? c.sinceExam) }[g.key]; return { ...c, wait: w, lane: laneOf(w), nudge: nd[c.vn] || null }; })
         .sort((a, b) => (b.wait ?? -1) - (a.wait ?? -1) || b.elapsed - a.elapsed);
       const counts = { green: 0, yellow: 0, orange: 0, red: 0, unknown: 0 };
       for (const c of items) counts[c.lane]++;
