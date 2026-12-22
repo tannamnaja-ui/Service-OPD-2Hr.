@@ -141,7 +141,7 @@ const NEED = ['opd_dep_queue.queue_datetime', 'ovst_service_time.ovst_service_ti
   'xray_head.vn', 'xray_report.confirm', 'rx_dispenser_detail.rx_dispenser_datetime', 'ovstost.name', 'er_regist.vn', 'oapp.nextdate',
   'oapp.nexttime', 'oapp.is_refill', 'ovst.oqueue', 'ovst.cur_dep', 'ovst.pt_priority', 'pt_priority.name', 'rcpt_print.bill_date_time',
   'opitemrece.income', 'app_queue_opd.issued_at', 'app_queue_opd.sys_id', 'app_queue_opd.display', 'opd_qs_slot.queue_slot_number', 'opd_qs_slot.queue_datetime',
-  'doctor_operation.vn', 'doctor_operation.begin_date_time', 'doctor_operation.end_date_time'];
+  'doctor_operation.vn', 'doctor_operation.begin_date_time', 'doctor_operation.end_date_time', 'oapp.doctor', 'oapp.depcode', 'doctor.name'];
 async function columns(run) {
   if (have) return have;
   const tables = [...new Set(NEED.map((x) => x.split('.')[0]))];
@@ -234,6 +234,8 @@ async function dayRows(run, date) {
             ${has('xray_report.confirm') ? `(SELECT COUNT(*) FROM xray_report x WHERE x.vn = o.vn AND COALESCE(x.confirm, 'N') <> 'Y')` : '0'} AS xray_pending,
             ${appt ? `(CASE WHEN EXISTS (SELECT 1 FROM oapp a WHERE a.hn = o.hn AND a.nextdate = o.vstdate) THEN 1 ELSE 0 END)` : '0'} AS appt,
             ${appt && has('oapp.nexttime') ? '(SELECT MIN(a.nexttime) FROM oapp a WHERE a.hn = o.hn AND a.nextdate = o.vstdate)' : 'NULL'} AS appt_time,
+            ${has('oapp.doctor') && has('oapp.depcode') && has('doctor.name') ? `(SELECT dr.name FROM oapp a JOIN doctor dr ON dr.code = a.doctor WHERE a.hn = o.hn AND a.nextdate = o.vstdate
+              ORDER BY (a.depcode = o.main_dep) DESC, a.nexttime LIMIT 1)` : 'NULL'} AS appt_doctor,
             ${appt && has('oapp.is_refill') ? `(CASE WHEN EXISTS (SELECT 1 FROM oapp a WHERE a.hn = o.hn AND a.nextdate = o.vstdate AND a.is_refill IN ('Y', '1', 'T')) THEN 1 ELSE 0 END)` : '0'} AS refill
        FROM ovst o
        LEFT JOIN patient p ON p.hn = o.hn
@@ -384,6 +386,7 @@ function buildCase(r, ctx) {
     : ['reg', 'screen'].includes(st) && m.screenB === null ? 'รอซักประวัติ'
     : st === 'doctor' && m.doctorB === null ? 'รอพบแพทย์'
     : st === 'doctor' && m.doctorE === null ? 'กำลังพบแพทย์'
+    : statusCode === '96' || String(r.ost_name || '').trim() === 'รอตรวจ' ? 'รอพบแพทย์' // สถานะ HOSxP 'รอตรวจ' รวมเป็น 'รอพบแพทย์'
     : r.ost_name || r.cur_name || '-';
 
   // ระดับการแจ้งเตือน 3 ระดับ: เทียบเพดาน SLA ของกลุ่ม + เวลาค้างที่จุดปัจจุบัน
@@ -408,7 +411,7 @@ function buildCase(r, ctx) {
     vn, hn: maskId(r.hn), q: r.oqueue ?? null,
     name: maskFullName(r.pname, r.fname, r.lname),
     masked: maskName(r.pname, r.fname, r.lname), age, priority: r.priority_name || null,
-    arrive: clock(arrive), start: clock(start), apptTime: hm(r.appt_time),
+    arrive: clock(arrive), start: clock(start), apptTime: hm(r.appt_time), apptDoctor: r.appt_doctor || null, isAppt: Number(r.appt) === 1,
     main: r.main_name || r.main_dep || '-',
     station: st, flow, waitingFor, room: r.cur_name || curDep || '-', roomCode: curDep,
     status: r.ost_name || null, statusCode: statusCode || null,

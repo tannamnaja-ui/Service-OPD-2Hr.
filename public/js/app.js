@@ -189,7 +189,7 @@
   const invText = (c) => `ตัดคนที่มี investigation ออก ${num(c.total)} ราย (Lab ${num(c.lab)} · X-ray/CT/Ultrasound ${num(c.xray)} · หัตถการ ${num(c.proc)})`;
   const showCut = (d) => { if (d.invCut) $('pageSub').textContent += ' · ' + invText(d.invCut); };
 
-  let seq = 0, exN = 0;
+  let seq = 0, exN = 0, lastParams = null;
   async function load() {
     const my = ++seq;
     const start = $('dStart').value, end = $('dEnd').value;
@@ -218,8 +218,14 @@
         if (my === seq) { lastSources = d.sources; lastUsage = d.drugUsage; renderDashboard(d); showCut(d); }
       } else {
         // รายชื่อ + กราฟท้ายหน้า (กราฟใช้ข้อมูลชุดเดียวกับแดชบอร์ดเดิม)
-        const [d, g] = await Promise.all([API.data('visits', p), API.data('dashboard', p)]);
-        if (my === seq) { lastSources = d.sources; lastUsage = d.drugUsage; renderVisits(d); renderDashboard(g); showCut(d); }
+        lastParams = p;
+        const sq = $('rowSearch').value.trim();
+        const [d, g] = await Promise.all([API.data('visits', sq ? { ...p, q: sq } : p), API.data('dashboard', p)]);
+        if (my === seq) {
+          lastSources = d.sources; lastUsage = d.drugUsage;
+          if (sq) { d.searchQ = sq; fullVisits = null; } else fullVisits = null;
+          renderVisits(d); renderDashboard(g); showCut(d);
+        }
       }
     } catch (e) {
       if (my === seq) API.showAlert(alertEl, e.message, false);
@@ -260,7 +266,7 @@
     const l = stageData.lanes.find((x) => x.to !== null && w <= x.to);
     return l ? l.key : stageData.lanes[stageData.lanes.length - 1].key;
   }
-  const stageItems = (g) => ($('stageNoInv').checked ? g.items.filter((c) => !c.hasInv) : g.items);
+  const stageItems = (g) => g.items.filter((c) => (!$('stageNoInv').checked || !c.hasInv) && (!$('stageOnlyAppt').checked || c.isAppt));
   // เฉพาะห้องที่เลือกไว้ของขั้นนั้น (ไม่ได้เลือก = ทุกห้อง)
   const inRoom = (c, key) => { const r = roomOf(key); return !r || (c.roomCode || c.room) === r; };
   const roomItems = (g) => stageItems(g).filter((c) => inRoom(c, g.key));
@@ -323,11 +329,13 @@
     const pre = view === 'pre', doc = view === 'doctor', post = view === 'post', rx = view === 'rx';
     return `<div class="sb-card">
       <div class="sb-top"><b>${esc(c.name || '-')}</b><span class="sb-wait">${mins(w)}</span></div>
+      <div class="sb-kind">${c.isAppt ? `<span class="sb-tag appt" title="มีใบนัด (oapp) วันนี้">📅 ผู้ป่วยนัด${c.apptTime ? ` ${esc(c.apptTime)} น.` : ''}</span>` : '<span class="sb-tag walk" title="ไม่มีใบนัดวันนี้">🚶 Walk-in</span>'}</div>
       <div class="sb-qs">${c.q !== null && c.q !== undefined ? `<span class="sb-q" title="QN (ovst.oqueue)">QN ${esc(c.q)}</span>` : ''}${rx
         ? (c.rxQueueNo ? `<span class="sb-q rxq" title="คิวรับยา (app_queue_opd.display)">คิวยา ${esc(c.rxQueueNo)}</span>` : '')
         : (c.slotQ ? `<span class="sb-q slot" title="คิวจุดบริการ (opd_qs_slot.queue_slot_number)">${esc(c.slotQ)}</span>` : '')}</div>
       <div class="sb-sub">HN ${esc(c.hn)}${c.age !== null && c.age !== undefined ? ` · ${c.age} ปี` : ''}</div>
       <div class="sb-sub">📍 ${esc(c.room)}${pre ? (c.arrive ? ` · เปิด visit ${esc(c.arrive)} น.` : '') : doc ? (c.screenDone ? ` · ซักประวัติเสร็จ ${esc(c.screenDone)} น.${c.screenNoEnd ? ' <small class="muted" title="ไม่มีเวลาซักประวัติเสร็จ ใช้เวลาเริ่มซักประวัติแทน">(เวลาเริ่ม)</small>' : ''}` : '') : post ? (c.examDone ? ` · ${c.examByProc ? 'ทำหัตถการเสร็จ' : 'ตรวจเสร็จ'} ${esc(c.examDone)} น.${c.examByProc ? ' <small class="muted" title="ไม่มีเวลาตรวจ ใช้เวลาทำหัตถการเสร็จแทน">(ไม่มีเวลาตรวจ)</small>' : ''}${c.examNoEnd ? ' <small class="muted" title="ไม่มีเวลาตรวจเสร็จ ใช้เวลาเริ่มตรวจแทน">(เวลาเริ่ม)</small>' : ''}` : '') : rx ? (c.rxQueueAt ? ` · ออกคิวยา ${esc(c.rxQueueAt)} น.` : c.postDone ? ` · หลังพบแพทย์บันทึก ${esc(c.postDone)} น.` : c.since ? ` · ส่งมาห้องยา ${esc(c.since)} น. <small class="muted" title="ไม่มีบันทึกหลังพบแพทย์ ใช้เวลาส่งคิวมาห้องยาแทน">(ไม่มีบันทึกหลังพบแพทย์)</small>` : '') : ''}</div>
+      ${c.apptDoctor ? `<div class="sb-sub sb-doc" title="แพทย์ผู้นัด (oapp.doctor)">👨‍⚕️ แพทย์ผู้นัด: ${esc(c.apptDoctor)}</div>` : ''}
       <div class="sb-st">${esc(c.waitingFor)}${c.nudge ? ` <span class="badge red" title="${esc(c.nudge.note || '')}">📣 ขอเร่ง ${esc(c.nudge.at)}</span>` : ''}</div>
     </div>`;
   }
@@ -340,7 +348,7 @@
     const noInv = $('stageNoInv').checked;
     const selRoom = roomOf(view);
     const inSel = selRoom ? all.filter((c) => inRoom(c, view)).length : all.length;
-    $('pageSub').textContent = `วันนี้ ${thDate(d.today)} · ${g.desc} · ${selRoom ? `ห้องที่เลือก ${num(inSel)} ราย · ทุกห้อง ${num(all.length)} ราย` : `ผู้ป่วยในขั้นนี้ (ทุกห้อง) ${num(all.length)} ราย`}${noInv ? ` (เฉพาะคนที่ไม่มี Lab / X-ray · ทั้งหมด ${num(g.count)} ราย)` : ''}`;
+    $('pageSub').textContent = `วันนี้ ${thDate(d.today)} · ${g.desc} · ${selRoom ? `ห้องที่เลือก ${num(inSel)} ราย · ทุกห้อง ${num(all.length)} ราย` : `ผู้ป่วยในขั้นนี้ (ทุกห้อง) ${num(all.length)} ราย`}${noInv || $('stageOnlyAppt').checked ? ` (${[noInv ? 'เฉพาะคนที่ไม่มี Lab / X-ray' : '', $('stageOnlyAppt').checked ? 'เฉพาะผู้ป่วยนัด' : ''].filter(Boolean).join(' · ')} · ทั้งหมด ${num(g.count)} ราย)` : ''}`;
     $('stageUpdated').textContent = `รีเฟรชอัตโนมัติทุก ${STAGE_REFRESH / 60} นาที · ล่าสุด ${d.now} น.`;
 
     // ห้องที่มีผู้ป่วยในขั้นนี้ + ห้องที่เลือกไว้ (แม้ตอนนี้ไม่มีผู้ป่วย ก็ยังจำไว้)
@@ -383,6 +391,11 @@
   $('stageNoInv').checked = localStorage.getItem('stage.noInv') === '1';
   $('stageNoInv').addEventListener('change', (e) => {
     localStorage.setItem('stage.noInv', e.target.checked ? '1' : '0');
+    if (stageData) { setStageBadges(); renderStage(); }
+  });
+  $('stageOnlyAppt').checked = localStorage.getItem('stage.onlyAppt') === '1';
+  $('stageOnlyAppt').addEventListener('change', (e) => {
+    localStorage.setItem('stage.onlyAppt', e.target.checked ? '1' : '0');
     if (stageData) { setStageBadges(); renderStage(); }
   });
   const stageAbout = $('stageAboutModal');
@@ -689,9 +702,9 @@
   function drawRows() {
     const d = lastVisits;
     if (!d) return;
-    const q = $('rowSearch').value.trim().toLowerCase();
-    const rows = sortRows(d.rows.filter((r) => passFilters(r) && (!q || `${r.hn} ${r.ptname}`.toLowerCase().includes(q))));
-    $('visitListCount').textContent = `(${num(rows.length)} ราย)`;
+    // ค้นหา: เซิร์ฟเวอร์กรองด้วย HN / ชื่อ / นามสกุลจริงมาให้แล้ว (lastVisits = ผลค้นหา)
+    const rows = sortRows(d.rows.filter((r) => passFilters(r)));
+    $('visitListCount').textContent = `(${num(rows.length)} ราย)${d.searchQ ? ` · ผลค้นหา “${d.searchQ}”` : ''}`;
     if (!rows.length) { $('tbody').innerHTML = '<tr><td colspan="13" class="empty">ไม่มีข้อมูล</td></tr>'; return; }
     $('tbody').innerHTML = rows.map((r, i) => `<tr class="${r.over ? 'over' : ''}">
       <td class="c">${i + 1}</td><td>${thDate(r.vstdate)}</td><td class="c">${r.vsttime || '-'}</td><td>${esc(r.hn)}</td>
@@ -700,7 +713,28 @@
       <td class="c">${cellTime(r.post_time, r.wait_post, null, null, r.post_from, r.post_overlap)}</td><td class="c">${queueCell(r)}</td><td class="c">${drugCell(r)}</td><td class="c">${finCell(r)}</td>
       <td class="num total">${dur(r.total_min)}${r.over ? ' ⚠' : ''}${r.total_min !== null && !r.complete ? ' <span class="badge gray" title="ยังไม่มีเวลาจ่ายยา">ยังไม่ครบ</span>' : ''}</td></tr>`).join('');
   }
-  $('rowSearch').addEventListener('input', drawRows);
+  // ค้นหา HN / ชื่อ / นามสกุล: ส่งคำค้นไปเซิร์ฟเวอร์ (ข้อมูลในหน้าเว็บปิดบังไว้ ค้นจากหน้าเว็บไม่ได้) · ล้างคำค้น = กลับไปรายชื่อทั้งหมด
+  let fullVisits = null, searchT = 0, searchSeq = 0;
+  async function runSearch() {
+    const q = $('rowSearch').value.trim();
+    const my = ++searchSeq;
+    if (!q) { if (fullVisits) { const f = fullVisits; fullVisits = null; renderVisits(f); } return; }
+    if (!lastParams) return;
+    $('view-visits').classList.add('loading');
+    try {
+      const d = await API.data('visits', { ...lastParams, q });
+      if (my !== searchSeq) return;
+      if (!fullVisits) fullVisits = lastVisits;
+      d.searchQ = q;
+      renderVisits(d);
+    } catch (e) {
+      if (my === searchSeq) API.showAlert(alertEl, e.message, false);
+    } finally {
+      if (my === searchSeq) $('view-visits').classList.remove('loading');
+    }
+  }
+  $('rowSearch').addEventListener('input', () => { clearTimeout(searchT); searchT = setTimeout(runSearch, 400); });
+  $('rowSearch').addEventListener('keydown', (e) => { if (e.key === 'Enter') { clearTimeout(searchT); runSearch(); } });
   new MutationObserver(fitTables).observe(document.querySelector('.main'), { childList: true, subtree: true, attributes: true, attributeFilter: ['class'] });
   exclusive('onlyOver', 'onlyOk', () => { drawRows(); drawFoot(); markKpiFilter(); });
   // ไม่มียา: ใช้ร่วมกับ เกิน / ไม่เกิน 2 ชม. ได้

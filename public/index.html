@@ -179,6 +179,9 @@
               <label class="check-appt" title="ไม่นับคนที่มีใบสั่ง Lab (lab_head) หรือ X-ray (xray_head) ใน visit นี้">
                 <input type="checkbox" id="stageNoInv"> 🔬 นับเฉพาะคนที่ไม่มี Lab / X-ray
               </label>
+              <label class="check-appt" title="แสดงเฉพาะผู้ป่วยที่มีใบนัด (oapp) ตรงกับวันนี้ · ไม่แสดง walk-in">
+                <input type="checkbox" id="stageOnlyAppt"> 📅 แสดงเฉพาะผู้ป่วยนัด
+              </label>
             </div>
             <div class="legend"><span id="stageUpdated"></span><button type="button" id="btnStageAbout" class="btn btn-light btn-sm">ℹ About เมนูนี้</button></div>
           </div>
@@ -192,7 +195,7 @@
       <section id="view-visits" class="hidden">
         <div class="kpis kpis-3" id="visitKpis"></div>
         <div class="card" data-collapse="visitList">
-          <div class="card-title">รายชื่อผู้มารับบริการ <span class="muted" id="visitListCount"></span><input class="search" id="rowSearch" placeholder="ค้นหา HN / ชื่อ-สกุล ในตาราง"></div>
+          <div class="card-title">รายชื่อผู้มารับบริการ <span class="muted" id="visitListCount"></span><input class="search" id="rowSearch" placeholder="ค้นหา HN / ชื่อ / นามสกุล" title="พิมพ์ HN ชื่อ หรือนามสกุลจริงของผู้ป่วย (ค้นได้บางส่วน · หลายคำคั่นด้วยเว้นวรรค) · ลบคำค้นเพื่อกลับไปรายชื่อทั้งหมด"></div>
           <div class="toolbar">
             <div class="toolbar-left">
               <label class="check-over"><input type="checkbox" id="onlyOver"> ⚠ แสดงเฉพาะคนที่เกิน 2 ชั่วโมง <span class="badge red" id="overCount">0</span></label>

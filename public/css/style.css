@@ -857,3 +857,10 @@ td.nm { white-space: nowrap; min-width: 220px; max-width: none; word-break: norm
 .appt-cols table { font-size: 13.5px; }
 .appt-cols th, .appt-cols td { padding: 8px 8px; }
 .appt-cols td:nth-last-child(-n+3) { white-space: normal; overflow-wrap: break-word; }
+
+.sb-card .sb-doc { color: #1d5a8a; }
+
+.sb-kind { margin: 2px 0 4px; }
+.sb-tag { display: inline-block; padding: 1px 8px; border-radius: 999px; font-size: 12px; font-weight: 600; border: 1px solid transparent; }
+.sb-tag.appt { background: #e3f0fd; color: #1a5fa8; border-color: #b9d6f5; }
+.sb-tag.walk { background: #fdf1e3; color: #9a5a12; border-color: #f2d2a8; }

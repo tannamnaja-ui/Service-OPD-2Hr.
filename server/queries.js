@@ -264,7 +264,7 @@ async function departments(run, { start, end, appt, noInv }) {
 
 // noInv = ตัด visit ที่มี Lab / X-ray / CT / Ultrasound / หัตถการ ออก
 // fromScreen = ไม่ใช้เวลาเปิด visit เลย · เริ่มนับที่เวลาเริ่มซักประวัติของจุดบริการ
-async function visits(run, { start, end, dep, appt, fromScreen, noInv, cutDep }) {
+async function visits(run, { start, end, dep, appt, fromScreen, noInv, cutDep, q }) {
   checkDate(start); checkDate(end); dep = checkDep(dep);
   fromScreen = isAppt(fromScreen); noInv = isAppt(noInv);
   const src = await detectSources(run);
@@ -277,6 +277,13 @@ async function visits(run, { start, end, dep, appt, fromScreen, noInv, cutDep })
   if (ex.sql) { where += ex.sql; params.push(...ex.params); }
   if ((await loadColumns(run)).has('er_regist.vn')) where += ' AND ' + NOT_ER;
   if (dep) { where += ' AND o.main_dep = ?'; params.push(dep); }
+  // ค้นหาด้วย HN / ชื่อ / นามสกุลจริง (ฝั่งเซิร์ฟเวอร์ เพราะหน้าเว็บได้ข้อมูลที่ปิดบังแล้ว) · หลายคำ = ต้องตรงทุกคำ
+  const words = String(q || '').trim().slice(0, 100).split(/\s+/).filter(Boolean).slice(0, 4);
+  for (const w of words) {
+    const like = '%' + w.replace(/[\\%_]/g, (c) => '\\' + c) + '%';
+    where += " AND (o.hn LIKE ? OR p.fname LIKE ? OR p.lname LIKE ? OR CONCAT(COALESCE(p.pname, ''), COALESCE(p.fname, '')) LIKE ?)";
+    params.push(like, like, like, like);
+  }
   const have = await loadColumns(run);
   const depScreen = fromScreen && src.nurse && have.has('ovst_service_time.depcode');
   const rows = await run(
