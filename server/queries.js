@@ -51,6 +51,13 @@ const BILL_REQ = ['rcpt_print.vn', 'rcpt_print.bill_date_time'];
 const FIN_SVC = svcLast('OPD-FINANCE');
 const FIN_BILL = '(SELECT MAX(r.bill_date_time) FROM rcpt_print r WHERE r.vn = o.vn)';
 const RX_CHECK = svcLast('OPD-RX-CHECK');
+// กลับบ้าน = เวลาส่งคิวเข้าห้อง "กลับบ้าน" (เช่น 999 กลับบ้าน) ครั้งล่าสุด
+//   ไม่มี = ใช้เวลาสุดท้ายที่บันทึกใน visit (คิวห้องใดก็ได้ / ovst_service_time) ทุกคนจึงมีจุดกลับบ้าน
+const HOME_REQ = ['opd_dep_queue.queue_datetime', 'opd_dep_queue.finish_datetime', 'opd_dep_queue.depcode', 'opd_dep_queue.vn'];
+const HOME_AT = `(SELECT MAX(q.queue_datetime) FROM opd_dep_queue q JOIN kskdepartment kh ON kh.depcode = q.depcode
+  WHERE q.vn = o.vn AND kh.department LIKE '%กลับบ้าน%')`;
+const LAST_QUEUE = '(SELECT MAX(COALESCE(q.finish_datetime, q.accept_datetime, q.queue_datetime)) FROM opd_dep_queue q WHERE q.vn = o.vn)';
+const LAST_SVC = '(SELECT MAX(COALESCE(s.service_end_datetime, s.service_begin_datetime)) FROM ovst_service_time s WHERE s.vn = o.vn)';
 
 // ระยะเวลาระหว่าง 2 จุด (นาที) · ติดลบ = เวลาทับซ้อน · เกิน 24 ชม. = ลงข้อมูลผิด
 function span(from, to) {
@@ -296,6 +303,9 @@ async function visits(run, { start, end, dep, appt, fromScreen, noInv, cutDep, q
             ${RXQ_REQ.every((c) => have.has(c)) ? RX_QUEUE : 'NULL'} AS rx_queue_at,
             ${SVC.every((c) => have.has(c)) ? FIN_SVC : 'NULL'} AS fin_svc, ${BILL_REQ.every((c) => have.has(c)) ? FIN_BILL : 'NULL'} AS fin_bill,
             ${SVC.every((c) => have.has(c)) ? RX_CHECK : 'NULL'} AS rx_check,
+            ${HOME_REQ.every((c) => have.has(c)) ? `${HOME_AT} AS home_at, ${LAST_QUEUE} AS last_queue,` : 'NULL AS home_at, NULL AS last_queue,'}
+            ${SVC.every((c) => have.has(c)) ? LAST_SVC : 'NULL'} AS last_svc,
+            ${SVC.every((c) => have.has(c)) ? `${svc('MIN', 'service_begin_datetime', 'OPD-RX-DISPENSE')} AS disp_begin, ${svc('MAX', 'service_end_datetime', 'OPD-RX-DISPENSE')} AS disp_end, ${svc('MIN', 'service_begin_datetime', 'OPD-FINANCE')} AS fin_begin` : 'NULL AS disp_begin, NULL AS disp_end, NULL AS fin_begin'},
             ${depScreen ? `${NURSE_DEP} AS nurse_dep, ${NURSE_DEP_END} AS nurse_dep_end,` : ''}
             ${noInv ? INVEST_KINDS.map((k) => `CASE WHEN ${investCond(have, k)} THEN 1 ELSE 0 END AS inv_${k},`).join('\n            ') : ''}
             ${hasDrugCol(have)} AS has_drug${drugCols ? ', ' + drugCols : ''}
@@ -377,6 +387,15 @@ async function visits(run, { start, end, dep, appt, fromScreen, noInv, cutDep, q
           drug_from: tq !== null ? 'ออกคิวรับยา' : tp !== null ? 'หลังพบแพทย์บันทึก' : tdE !== null ? 'แพทย์ตรวจเสร็จ' : td !== null ? 'แพทย์เริ่มตรวจ' : tnE !== null ? 'ซักประวัติเสร็จ' : tn !== null ? 'เริ่มซักประวัติ' : 'มาถึง',
           doctor_overlap: sd.overlap, drug_overlap: sr.overlap,
           nurse_end: hhmm(nurseEnd), doctor_end: hhmm(r.doctor_end),
+          // popup ไทม์ไลน์: ช่วงรับบริการที่จุดจ่ายยา / การเงิน (OPD-RX-DISPENSE, OPD-FINANCE เริ่ม–เสร็จ)
+          disp_begin: hhmm(r.disp_begin), disp_end: hhmm(r.disp_end), fin_begin: present(r.fin_svc) ? hhmm(r.fin_begin) : null,
+          // กลับบ้าน: ส่งคิวห้องกลับบ้าน · ไม่มี = เวลาสุดท้ายที่บันทึก (home_src บอกที่มา)
+          ...(() => {
+            if (present(r.home_at)) return { home_time: hhmm(r.home_at), home_src: null };
+            const a = toMinutes(r.last_queue, vstdate), b = toMinutes(r.last_svc, vstdate);
+            const last = a === null ? r.last_svc : b === null ? r.last_queue : a >= b ? r.last_queue : r.last_svc;
+            return { home_time: hhmm(last), home_src: present(last) ? 'last' : 'none' };
+          })(),
         };
       })(),
       total_min: total, complete: tr !== null || noDrug, over: total !== null && total > OVER_LIMIT_MIN,

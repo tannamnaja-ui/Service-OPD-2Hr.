@@ -629,12 +629,12 @@ function stageOf(c) {
   return 'post';
 }
 // ช่องตามเวลา: ก่อนพบแพทย์ = จากเปิด visit · ห้องตรวจแพทย์ = จากซักประวัติเสร็จ · หลังพบแพทย์ = จากตรวจเสร็จ · ห้องจ่ายยา = จากหลังพบแพทย์บันทึก
-// ปกติ ≤ 10 นาที · เฝ้าระวัง > 10 · เสี่ยง > 20 · เกินเวลา > 30
+// ปกติ ≤ 30 นาที · เฝ้าระวัง > 30 · เสี่ยง > 40 · เกินเวลา > 50
 const STAGE_LANES = [
-  { key: 'green', label: 'นั่งรอตามเวลาปกติ', max: 10 },
-  { key: 'yellow', label: 'นั่งรอเกิน 10 นาที', max: 20 },
-  { key: 'orange', label: 'นั่งรอเกิน 20 นาที', max: 30 },
-  { key: 'red', label: 'นั่งรอเกิน 30 นาที', max: null },
+  { key: 'green', label: 'นั่งรอตามเวลาปกติ', max: 30 },
+  { key: 'yellow', label: 'นั่งรอเกิน 30 นาที', max: 40 },
+  { key: 'orange', label: 'นั่งรอเกิน 40 นาที', max: 50 },
+  { key: 'red', label: 'นั่งรอเกิน 50 นาที', max: null },
 ];
 const laneOf = (w) => (w === null ? 'unknown' : (STAGE_LANES.find((l) => l.max !== null && w <= l.max) || STAGE_LANES[3]).key);
 async function stages(run) {

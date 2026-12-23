@@ -15,6 +15,7 @@
       </div>
       <nav class="menu">
         <a href="#visits" data-view="visits"><span class="ico">📋</span>แดชบอร์ดข้อมูลผู้มารับบริการ OPD</a>
+        <a href="#vtime" data-view="vtime"><span class="ico">⏳</span>แดชบอร์ดเวลาผู้มารับบริการ OPD</a>
         <div class="menu-head">คิวตามขั้นตอน (เรียลไทม์)</div>
         <a href="#pre" data-view="pre"><span class="ico">🩺</span>ก่อนพบแพทย์ <span class="badge gray m-nav-badge hidden" id="cnt-pre"></span></a>
         <a href="#doctor" data-view="doctor"><span class="ico">👨‍⚕️</span>ห้องตรวจแพทย์ <span class="badge gray m-nav-badge hidden" id="cnt-doctor"></span></a>
@@ -139,7 +140,7 @@
               <input class="search" id="apptSearch" placeholder="ค้นหา HN / ชื่อ-สกุล">
               <button type="button" id="btnApptRefresh" class="btn btn-light">⟳ รีเฟรช</button>
             </div>
-            <div class="legend"><span>เรียงตามคิวนัดหมาย (opd_qs_slot) แล้วตามเวลานัด · ไม่แสดงนัดที่ยกเลิก · รีเฟรชอัตโนมัติทุก 1 นาที</span></div>
+            <div class="legend"><span>เรียงตามเวลานัด · ไม่แสดงนัดที่ยกเลิก · รีเฟรชอัตโนมัติทุก 1 นาที</span><button type="button" id="btnApptAbout" class="btn btn-light btn-sm">ℹ About เมนูนี้</button></div>
           </div>
         </div>
         <div class="appt-cols">
@@ -193,6 +194,30 @@
       </section>
 
       <!-- เมนู 2: ข้อมูลผู้รับบริการ -->
+      <!-- แดชบอร์ดเวลา: ไทม์ไลน์เฉลี่ยแยกตามจุดบริการที่ส่งตรวจ · คลิกห้อง = ไทม์ไลน์รายคน -->
+      <section id="view-vtime" class="hidden">
+        <div class="card" id="vtDepCard">
+          <div class="card-title">ระยะเวลาเฉลี่ยแยกตามจุดบริการที่ส่งตรวจ <span class="muted" id="vtDepCount"></span>
+            <span class="vt-tools">
+              <label>เรียงตาม <select id="vtSort"><option value="count">จำนวนผู้รับบริการ</option><option value="total">เวลาเฉลี่ยรวม (มากไปน้อย)</option><option value="wait">เวลารอเฉลี่ย (มากไปน้อย)</option></select></label>
+            </span>
+          </div>
+          <div class="card-sub">สีส้ม = รอ · สีน้ำเงิน = รับบริการ · สีเขียว = กลับบ้าน (จุดสุดท้ายถึงส่งกลับบ้าน) · ตัวเลข = เวลาเฉลี่ยของขั้นนั้น (เฉลี่ยจากผู้ที่มีขั้นนั้น) · ความยาวแถบย่อส่วนช่วงที่นาน · คลิกที่ห้องเพื่อดูรายคน</div>
+          <div id="vtDeps"><div class="empty">กด “แสดงข้อมูล”</div></div>
+        </div>
+        <div class="card hidden" id="vtRoomCard">
+          <div class="card-title"><button type="button" class="btn btn-light vt-back" id="vtBack">← กลับไปทุกจุดบริการ</button> <span id="vtRoomName"></span> <span class="muted" id="vtRoomCount"></span>
+            <span class="vt-tools">
+              <label>เรียงตาม <select id="vtPtSort"><option value="time">เวลามา</option><option value="total">ใช้เวลารวมมากไปน้อย</option><option value="wait">เวลารอมากไปน้อย</option></select></label>
+              <label><input type="checkbox" id="vtOnlyOver"> ⚠ เฉพาะที่ใช้เวลารวมเกิน 2 ชม.</label>
+            </span>
+          </div>
+          <div id="vtRoomAvg"></div>
+          <div id="vtPts"></div>
+          <div class="vt-more"><button type="button" class="btn btn-light hidden" id="vtMore">แสดงเพิ่ม</button></div>
+        </div>
+      </section>
+
       <section id="view-visits" class="hidden">
         <div class="kpis kpis-3" id="visitKpis"></div>
         <div class="card" data-collapse="visitList">
@@ -247,6 +272,20 @@
             <div class="vbars pair" id="chartHour"></div>
             <div class="vaxis" id="axisHour"></div>
           </div>
+          <div class="card" data-collapse="chartTrend" style="margin-top:16px">
+            <div class="card-title">เปรียบเทียบระยะเวลารอคอยเฉลี่ยรวมต่อคน
+              <span class="trend-mode">
+                <label><input type="radio" name="trendMode" value="day" checked> รายวัน (30 วัน)</label>
+                <label><input type="radio" name="trendMode" value="month"> รายเดือน (12 เดือน)</label>
+              </span>
+            </div>
+            <div class="card-sub"><span id="trendSub">-</span> · เส้นประสีแดง = 2 ชั่วโมง · <span style="color:var(--danger)">แท่งสีแดง = เฉลี่ยเกิน 2 ชั่วโมง</span></div>
+            <div class="trend-box">
+              <div class="vbars trend" id="chartTrend"><div class="empty">กด “แสดงข้อมูล”</div></div>
+              <div class="vaxis trend" id="axisTrend"></div>
+            </div>
+            <div class="note" id="trendNote"></div>
+          </div>
         </div>
       </section>
     </main>
@@ -278,6 +317,17 @@
     </div>
   </div>
 
+  <!-- คลิกแถวผู้รับบริการ: ข้อมูลคนไข้ + ไทม์ไลน์ รอ / รับบริการ -->
+  <div class="modal" id="ptModal" aria-hidden="true">
+    <div class="modal-box" role="dialog" aria-labelledby="ptTitle" style="max-width:min(1280px, 96vw)">
+      <div class="modal-head">
+        <h3 id="ptTitle">ข้อมูลผู้รับบริการ</h3>
+        <button type="button" class="modal-x" data-close title="ปิด">×</button>
+      </div>
+      <div class="modal-body" id="ptBody"></div>
+    </div>
+  </div>
+
   <!-- About: วิธีคิดเวลา (ใช้ร่วมกันทั้ง 2 เมนู) -->
   <div class="modal" id="aboutModal" aria-hidden="true">
     <div class="modal-box" role="dialog" aria-labelledby="aboutTitle">
@@ -286,6 +336,44 @@
         <button type="button" class="modal-x" data-close title="ปิด">×</button>
       </div>
       <div class="modal-body">
+        <div class="about-vtime">
+        <p class="about-lead">เมนู <b>แดชบอร์ดเวลาผู้มารับบริการ OPD</b> · ไทม์ไลน์ตั้งแต่เปิด visit จนถึงกลับบ้าน สรุปเฉลี่ยตามจุดบริการที่ส่งตรวจ (<code>ovst.main_dep</code>) · คลิกที่ห้อง = รายคน · คลิกที่คน = รายละเอียด · ตัวกรองเหมือนแดชบอร์ดข้อมูลผู้มารับบริการ OPD</p>
+        <h4>แต่ละช่วงนับจากไหน</h4>
+        <table class="about-table">
+          <thead><tr><th>ช่วง</th><th>นับจาก → ถึง</th><th>ข้อมูลจาก (HOSxP)</th></tr></thead>
+          <tbody>
+            <tr class="w"><td>รอซักประวัติ</td><td>เปิด visit → เริ่มซักประวัติ</td><td><code>ovst.vsttime</code> → <code>ovst_service_time</code> OPD-SCREEN เวลาเริ่ม</td></tr>
+            <tr class="s"><td>ซักประวัติ</td><td>เริ่มซักประวัติ → ซักประวัติเสร็จ</td><td>OPD-SCREEN เวลาเริ่ม → เวลาสิ้นสุด</td></tr>
+            <tr class="w"><td>รอพบแพทย์</td><td>ซักประวัติเสร็จ → แพทย์เริ่มตรวจ</td><td>OPD-DOCTOR เวลาเริ่ม</td></tr>
+            <tr class="s"><td>ตรวจ</td><td>แพทย์เริ่มตรวจ → แพทย์ตรวจเสร็จ</td><td>OPD-DOCTOR เวลาเริ่ม → เวลาสิ้นสุด</td></tr>
+            <tr class="w"><td>รอหลังพบแพทย์</td><td>แพทย์ตรวจเสร็จ → หลังพบแพทย์บันทึก</td><td>OPD-SCREEN ที่ห้องชื่อ “หลังพบแพทย์ / หลังตรวจ”</td></tr>
+            <tr class="w"><td>รอออกคิวรับยา</td><td>หลังพบแพทย์บันทึก → ออกคิวรับยา</td><td><code>app_queue_opd.issued_at</code> (sys_id 25)</td></tr>
+            <tr class="w"><td>รอจ่ายยา</td><td>ออกคิวรับยา → เริ่มจ่ายยา</td><td>OPD-RX-DISPENSE เวลาเริ่ม (ไม่มี ใช้เวลาได้รับยา)</td></tr>
+            <tr class="s"><td>จ่ายยา</td><td>เริ่มจ่ายยา → จ่ายยาเสร็จ</td><td>OPD-RX-DISPENSE เวลาเริ่ม → เวลาสิ้นสุด</td></tr>
+            <tr class="w"><td>รอชำระเงิน</td><td>จุดก่อนหน้า → เริ่มชำระเงิน</td><td>OPD-FINANCE เวลาเริ่ม (ไม่มี ใช้ใบเสร็จ <code>rcpt_print.bill_date_time</code>)</td></tr>
+            <tr class="s"><td>ชำระเงิน</td><td>เริ่มชำระเงิน → ชำระเงินเสร็จ</td><td>OPD-FINANCE เวลาเริ่ม → เวลาสิ้นสุด</td></tr>
+            <tr class="h"><td>กลับบ้าน</td><td>จุดสุดท้าย → ส่งกลับบ้าน</td><td>ส่งคิวเข้าห้อง “กลับบ้าน” (<code>opd_dep_queue.queue_datetime</code>) ครั้งล่าสุด</td></tr>
+          </tbody>
+        </table>
+        <ul>
+          <li><b>สีส้ม = รอ</b> · <b>สีน้ำเงิน = รับบริการ</b> (เวลาเริ่ม–เสร็จของซักประวัติ แพทย์ตรวจ จ่ายยา ชำระเงิน) · <b>สีเขียว = กลับบ้าน</b></li>
+          <li>เรียงตามเวลาที่เกิดจริง ช่วงรอตั้งชื่อตามจุดถัดไป · ขั้นที่ไม่มีเวลา (เช่น ไม่ได้ไปหลังพบแพทย์ / ไม่มียา / ไม่ได้ไปการเงิน) ไม่แสดง</li>
+          <li>เวลาตรงกับจุดก่อนหน้า (นาทีเดียวกัน) แสดงเป็น 0 นาที · เริ่มและเสร็จในนาทีเดียวกัน = “ไม่ถึง 1 นาที”</li>
+          <li><b>กลับบ้านเป็นจุดสุดท้ายเสมอ ทุกคน</b> · ไม่มีคิวห้องกลับบ้าน ใช้เวลาสุดท้ายที่บันทึกใน visit (คิวห้องใดก็ได้ / <code>ovst_service_time</code>) · ส่งคิวกลับบ้านก่อนจุดสุดท้าย ใช้เวลาจุดสุดท้ายเป็นเวลากลับบ้าน (0 นาที)</li>
+          <li><b>กลับบ้าน 0 นาที</b> = จุดสุดท้ายกดส่งกลับบ้านทันทีที่เสร็จ · HOSxP ไม่มีเวลาที่คนไข้เดินออกจากโรงพยาบาลจริง</li>
+          <li>ติ๊ก “เริ่มนับจากซักประวัติ” = เริ่มที่เวลาซักประวัติของจุดบริการ ไม่ใช้เวลาเปิด visit</li>
+          <li>ความยาวแถบย่อส่วนช่วงที่นาน (ไม่ให้ยาวเกินไป) ดูเวลาจริงจากตัวเลข · เวลาละเอียดถึงนาที</li>
+        </ul>
+        <h4>ตัวเลขในหน้านี้</h4>
+        <ul>
+          <li><b>เวลาเฉลี่ยของแต่ละขั้น</b> = เฉลี่ยจากผู้ที่มีขั้นนั้น (เช่น คนไม่มียา ไม่นับในขั้นจ่ายยา) ผลรวมของแต่ละขั้นจึงอาจไม่เท่าเวลาเฉลี่ยรวม</li>
+          <li><b>เฉลี่ยรวม</b> = เฉลี่ยต่อคนของ (กลับบ้าน − เปิด visit) · <b>รอ</b> = เฉลี่ยผลรวมช่วงสีส้มต่อคน (ไม่รวมกลับบ้าน)</li>
+          <li><b>เกิน 2 ชม.</b> = ระยะเวลารวมตามเกณฑ์ 2 ชม. แบบเดียวกับตาราง (เปิด visit → จุดสุดท้าย ไม่รวมการเงิน/กลับบ้าน) · เวลารวมในไทม์ไลน์จึงอาจยาวกว่า</li>
+          <li><b>เปิด visit มากสุด</b> = ชั่วโมงของ <code>ovst.vsttime</code> ที่มีจำนวน visit มากที่สุด (รวมทุกวันในช่วงที่เลือก)</li>
+          <li>ไม่นับผู้ป่วย ER และห้องที่ตั้งเป็น “ห้องที่ไม่นับเวลา” · สูงสุด 20,000 visit</li>
+        </ul>
+        </div>
+
         <div class="about-opd">
         <p class="about-lead">ผู้ป่วยนอก (OPD) · เมนู <b>แดชบอร์ด</b> และ <b>แดชบอร์ดข้อมูลผู้มารับบริการ OPD</b> ใช้ข้อมูลชุดเดียวกันและคิดเวลาแบบเดียวกัน (ไม่รวมผู้ป่วยห้องฉุกเฉิน)</p>
 
@@ -333,6 +421,40 @@
         <ul>
           <li>ช่วงเวลาที่ <b>เกิน 24 ชั่วโมง</b> จากจุดเริ่ม ถือว่าลงวันที่/เวลาผิด ไม่นำมาคิด</li>
           <li>เวลาที่อยู่วันถัดไปจะมีป้าย <b>(+1 วัน)</b> ต่อท้าย</li>
+        </ul>
+
+        <h4>กราฟเปรียบเทียบระยะเวลารอคอยเฉลี่ย (รายวัน / รายเดือน)</h4>
+        <ul>
+          <li>ใช้ <b>ระยะเวลารวมต่อคน</b> ชุดเดียวกับตาราง · เฉลี่ย = ผลรวมนาที ÷ จำนวนคนที่มีระยะเวลารวม</li>
+          <li><b>รายวัน</b> = 30 วันถึงวันที่สิ้นสุดที่เลือก · <b>รายเดือน</b> = 12 เดือนถึงเดือนของวันที่สิ้นสุด · ใช้ตัวเลือกจุดบริการ / ผู้ป่วยนัด / เริ่มนับจากซักประวัติ / ไม่นับ investigation เดียวกัน</li>
+          <li>ผลของวันที่ผ่านไปแล้วเก็บไว้ที่ <code>data/wait-trend.json</code> (ครั้งแรกช้า) · วันนี้และเมื่อวานคำนวณใหม่ทุกครั้ง</li>
+        </ul>
+
+        <h4>คลิกแถวในตาราง = popup ไทม์ไลน์รายคน</h4>
+        <table class="about-table">
+          <thead><tr><th>ช่วง</th><th>นับจาก → ถึง</th><th>ข้อมูลจาก (HOSxP)</th></tr></thead>
+          <tbody>
+            <tr class="w"><td>รอซักประวัติ</td><td>เปิด visit → เริ่มซักประวัติ</td><td><code>ovst.vsttime</code> → <code>ovst_service_time</code> OPD-SCREEN เวลาเริ่ม</td></tr>
+            <tr class="s"><td>ซักประวัติ</td><td>เริ่มซักประวัติ → ซักประวัติเสร็จ</td><td>OPD-SCREEN เวลาเริ่ม → เวลาสิ้นสุด</td></tr>
+            <tr class="w"><td>รอพบแพทย์</td><td>ซักประวัติเสร็จ → แพทย์เริ่มตรวจ</td><td>OPD-DOCTOR เวลาเริ่ม</td></tr>
+            <tr class="s"><td>ตรวจ</td><td>แพทย์เริ่มตรวจ → แพทย์ตรวจเสร็จ</td><td>OPD-DOCTOR เวลาเริ่ม → เวลาสิ้นสุด</td></tr>
+            <tr class="w"><td>รอหลังพบแพทย์</td><td>แพทย์ตรวจเสร็จ → หลังพบแพทย์บันทึก</td><td>OPD-SCREEN ที่ห้องชื่อ “หลังพบแพทย์ / หลังตรวจ”</td></tr>
+            <tr class="w"><td>รอออกคิวรับยา</td><td>หลังพบแพทย์บันทึก → ออกคิวรับยา</td><td><code>app_queue_opd.issued_at</code> (sys_id 25)</td></tr>
+            <tr class="w"><td>รอจ่ายยา</td><td>ออกคิวรับยา → เริ่มจ่ายยา</td><td>OPD-RX-DISPENSE เวลาเริ่ม (ไม่มี ใช้เวลาได้รับยา)</td></tr>
+            <tr class="s"><td>จ่ายยา</td><td>เริ่มจ่ายยา → จ่ายยาเสร็จ</td><td>OPD-RX-DISPENSE เวลาเริ่ม → เวลาสิ้นสุด</td></tr>
+            <tr class="w"><td>รอชำระเงิน</td><td>จุดก่อนหน้า → เริ่มชำระเงิน</td><td>OPD-FINANCE เวลาเริ่ม (ไม่มี ใช้ใบเสร็จ <code>rcpt_print.bill_date_time</code>)</td></tr>
+            <tr class="s"><td>ชำระเงิน</td><td>เริ่มชำระเงิน → ชำระเงินเสร็จ</td><td>OPD-FINANCE เวลาเริ่ม → เวลาสิ้นสุด</td></tr>
+            <tr class="h"><td>กลับบ้าน</td><td>จุดสุดท้าย → ส่งกลับบ้าน</td><td>ส่งคิวเข้าห้อง “กลับบ้าน” (<code>opd_dep_queue.queue_datetime</code>) ครั้งล่าสุด</td></tr>
+          </tbody>
+        </table>
+        <ul>
+          <li><b>สีส้ม = รอ</b> · <b>สีน้ำเงิน = รับบริการ</b> (เวลาเริ่ม–เสร็จของซักประวัติ แพทย์ตรวจ จ่ายยา ชำระเงิน) · <b>สีเขียว = กลับบ้าน</b></li>
+          <li>เรียงตามเวลาที่เกิดจริง ช่วงรอตั้งชื่อตามจุดถัดไป · ขั้นที่ไม่มีเวลา (เช่น ไม่ได้ไปหลังพบแพทย์ / ไม่มียา / ไม่ได้ไปการเงิน) ไม่แสดง</li>
+          <li>เวลาตรงกับจุดก่อนหน้า (นาทีเดียวกัน) แสดงเป็น 0 นาที · เริ่มและเสร็จในนาทีเดียวกัน = “ไม่ถึง 1 นาที”</li>
+          <li><b>กลับบ้านเป็นจุดสุดท้ายเสมอ ทุกคน</b> · ไม่มีคิวห้องกลับบ้าน ใช้เวลาสุดท้ายที่บันทึกใน visit (คิวห้องใดก็ได้ / <code>ovst_service_time</code>) · ส่งคิวกลับบ้านก่อนจุดสุดท้าย ใช้เวลาจุดสุดท้ายเป็นเวลากลับบ้าน (0 นาที)</li>
+          <li><b>กลับบ้าน 0 นาที</b> = จุดสุดท้ายกดส่งกลับบ้านทันทีที่เสร็จ · HOSxP ไม่มีเวลาที่คนไข้เดินออกจากโรงพยาบาลจริง</li>
+          <li>ติ๊ก “เริ่มนับจากซักประวัติ” = เริ่มที่เวลาซักประวัติของจุดบริการ ไม่ใช้เวลาเปิด visit</li>
+          <li>ความยาวแถบย่อส่วนช่วงที่นาน (ไม่ให้ยาวเกินไป) ดูเวลาจริงจากตัวเลข · เวลาละเอียดถึงนาที</li>
         </ul>
 
         <h4>ไม่ได้ใช้ (ไม่ใช่เวลาเริ่มบริการจริง)</h4>

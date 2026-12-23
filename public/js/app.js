@@ -115,12 +115,13 @@
   let view = 'dashboard';
   const STAGE_TITLES = { pre: 'ก่อนพบแพทย์', doctor: 'ห้องตรวจแพทย์', post: 'หลังพบแพทย์', rx: 'ห้องจ่ายยา', fin: 'การเงิน' };
   const isStage = (v) => Object.prototype.hasOwnProperty.call(STAGE_TITLES, v);
-  const TITLES = { dashboard: 'แดชบอร์ดการมารับบริการ', visits: 'แดชบอร์ดข้อมูลผู้มารับบริการ OPD', er: 'ห้องฉุกเฉิน (ER)', appt: 'รายชื่อผู้ป่วยนัดหมาย', ...STAGE_TITLES };
+  const TITLES = { dashboard: 'แดชบอร์ดการมารับบริการ', visits: 'แดชบอร์ดข้อมูลผู้มารับบริการ OPD', vtime: 'แดชบอร์ดเวลาผู้มารับบริการ OPD', er: 'ห้องฉุกเฉิน (ER)', appt: 'รายชื่อผู้ป่วยนัดหมาย', ...STAGE_TITLES };
   function setView(v) {
     view = TITLES[v] ? v : 'dashboard';
     document.querySelectorAll('.menu a').forEach((a) => a.classList.toggle('active', a.dataset.view === view));
     $('view-dashboard').classList.toggle('hidden', view !== 'dashboard');
     $('view-visits').classList.toggle('hidden', view !== 'visits');
+    $('view-vtime').classList.toggle('hidden', view !== 'vtime');
     $('view-er').classList.toggle('hidden', view !== 'er');
     $('view-stage').classList.toggle('hidden', !isStage(view));
     $('view-appt').classList.toggle('hidden', view !== 'appt');
@@ -151,7 +152,7 @@
     const set = (c) => { card.classList.toggle('collapsed', c); btn.textContent = c ? '▸ แสดง' : '▾ ซ่อน'; btn.title = c ? 'แสดงหัวข้อนี้' : 'ซ่อนหัวข้อนี้'; };
     set(localStorage.getItem(key) === '1');
     title.addEventListener('click', (e) => {
-      if (e.target.closest('input, a, select') ) return;
+      if (e.target.closest('input, a, select, label')) return;
       const c = !card.classList.contains('collapsed');
       set(c); localStorage.setItem(key, c ? '1' : '0'); fitTables();
     });
@@ -213,7 +214,10 @@
       const range = start === end ? thDate(start) : `${thDate(start)} – ${thDate(end)}`;
       const depName = (combo.value ? combo.label(combo.cur()) : 'ทุกจุดบริการ') + (appt ? ' · เฉพาะผู้ป่วยนัด' : ' · ผู้ป่วยทั้งหมด') + (fromScreen ? ' · เริ่มนับจากซักประวัติ' : '') + (exN ? ` · ไม่นับ ${num(exN)} ห้อง` : '');
       $('pageSub').textContent = `${range} · ${depName}`;
-      if (view === 'dashboard') {
+      if (view === 'vtime') {
+        const d = await API.data('visits', p);
+        if (my === seq) { lastSources = d.sources; lastUsage = d.drugUsage; renderVtime(d); showCut(d); }
+      } else if (view === 'dashboard') {
         const d = await API.data('dashboard', p);
         if (my === seq) { lastSources = d.sources; lastUsage = d.drugUsage; renderDashboard(d); showCut(d); }
       } else {
@@ -226,6 +230,7 @@
           if (sq) { d.searchQ = sq; fullVisits = null; } else fullVisits = null;
           renderVisits(d); renderDashboard(g); showCut(d);
         }
+        if (my === seq) loadTrend(p, depName);
       }
     } catch (e) {
       if (my === seq) API.showAlert(alertEl, e.message, false);
@@ -277,7 +282,7 @@
       const items = roomItems(g);
       const red = items.filter((c) => laneNow(waitNow(c)) === 'red').length;
       b.textContent = num(items.length);
-      b.title = (roomOf(g.key) ? `ห้องที่เลือก ${num(items.length)} ราย · ทุกห้อง ${num(stageItems(g).length)} ราย` : 'ทุกห้อง') + (red ? ` · นั่งรอเกิน 30 นาที ${red} ราย` : '');
+      b.title = (roomOf(g.key) ? `ห้องที่เลือก ${num(items.length)} ราย · ทุกห้อง ${num(stageItems(g).length)} ราย` : 'ทุกห้อง') + (red ? ` · นั่งรอเกิน 50 นาที ${red} ราย` : '');
       b.className = `badge ${red ? 'red' : 'gray'} m-nav-badge${items.length ? '' : ' hidden'}`;
     }
   }
@@ -326,6 +331,10 @@
     return `<h4>ใครแสดง</h4><p>${a.who}</p>
       <h4>เริ่มนับ</h4><p>${a.start} → ตอนนี้${a.startNote ? `<br><small class="muted">${a.startNote}</small>` : ''}</p>
       <h4>ชื่อหายเมื่อ</h4><p>${a.gone}</p>
+      <h4>4 กล่องตามเวลาที่นั่งรอ</h4><ul>${(stageData && stageData.lanes ? stageData.lanes : [{ label: 'นั่งรอตามเวลาปกติ', from: 0, to: 30 }, { label: 'นั่งรอเกิน 30 นาที', from: 30, to: 40 }, { label: 'นั่งรอเกิน 40 นาที', from: 40, to: 50 }, { label: 'นั่งรอเกิน 50 นาที', from: 50, to: null }])
+        .map((l) => `<li><b>${esc(l.label)}</b> = ${l.to === null ? `เกิน ${l.from} นาที` : l.from ? `เกิน ${l.from} – ${l.to} นาที` : `ไม่เกิน ${l.to} นาที`}</li>`).join('')}
+        <li>เวลาที่นั่งรอ = ตอนนี้ − เวลาเริ่มนับของเมนูนี้ (ไม่ใช่เวลารวมตั้งแต่มาถึง) · หน้าเว็บนับต่อเองทุก 15 วินาที ดึงข้อมูลใหม่ทุก 1 นาที</li>
+        <li>ผู้ป่วยนัดที่มาก่อนเวลานัดเกิน 30 นาที เริ่มนับที่ (เวลานัด − 30 นาที) · ป้าย 📅 ผู้ป่วยนัด / 🚶 Walk-in มาจาก <code>oapp</code> ของวันนี้</li></ul>
       <h4>ข้อมูลจาก</h4><ul>${a.src.map((x) => `<li>${x}</li>`).join('')}<li>ห้อง = <code>ovst.cur_dep</code></li></ul>`;
   }
   const laneRange = (l) => (l.to === null ? '' : l.from ? `เกิน ${l.from} – ${l.to} นาที` : `ไม่เกิน ${l.to} นาที`);
@@ -405,6 +414,23 @@
     if (stageData) { setStageBadges(); renderStage(); }
   });
   const stageAbout = $('stageAboutModal');
+  // About เมนูรายชื่อผู้ป่วยนัดหมาย (ใช้หน้าต่างเดียวกับเมนูคิว)
+  $('btnApptAbout').onclick = () => {
+    $('stageAboutTitle').textContent = 'ℹ About · รายชื่อผู้ป่วยนัดหมาย';
+    $('aboutStageNow').innerHTML = `<h4>ใครแสดง</h4><p>ผู้ป่วยที่มี <b>ใบนัด</b> ตรงกับวันที่เลือก (<code>oapp.nextdate</code>) · ไม่แสดงนัดที่ <b>ยกเลิก</b> (<code>oapp_status_id</code> = 4) · เลือกห้องตรวจที่นัด (<code>oapp.depcode</code>) ระบบจำไว้ตาม user ที่ login</p>
+      <h4>แบ่ง 2 กล่อง</h4><ul>
+        <li><b>สีเหลือง · ยังไม่เปิด visit</b> = ยังไม่มี visit ของวันนั้น</li>
+        <li><b>สีเขียว · เปิด visit แล้ว</b> = มี visit แล้ว: ใช้ <code>oapp.visit_vn</code> · ไม่มี ใช้ visit ของ HN เดียวกันในวันนั้น (เลือกห้องตรวจหลักตรงกับห้องที่นัดก่อน)</li></ul>
+      <h4>เวลาในเมนูนี้</h4><ul>
+        <li><b>เวลานัด</b> = <code>oapp.nexttime</code> · ทั้ง 2 กล่องเรียงตามเวลานัด น้อยไปมาก</li>
+        <li><b>คิวนัด (QS)</b> = <code>opd_qs_slot.queue_slot_number</code> ของใบนัด</li>
+        <li>เมนูนี้ <b>ไม่นับระยะเวลารอ</b> แสดงเฉพาะรายชื่อ · ระยะเวลารอดูที่เมนูคิวตามขั้นตอน (ผู้ป่วยนัดที่มาก่อนนัดเกิน 30 นาที เริ่มนับที่ เวลานัด − 30 นาที)</li></ul>
+      <h4>ข้อมูลอื่น</h4><ul>
+        <li>แพทย์ = <code>oapp.doctor</code> ↔ <code>doctor.name</code> · เหตุที่นัด = <code>oapp.app_cause</code></li>
+        <li>HN แสดง 4 ตัวท้ายเป็น XXXX · นามสกุลแสดง 2 ตัวแรก · รีเฟรชอัตโนมัติทุก 1 นาที</li></ul>`;
+    stageAbout.classList.add('show');
+    stageAbout.setAttribute('aria-hidden', 'false');
+  };
   $('btnStageAbout').onclick = () => {
     const a = STAGE_ABOUT[view];
     if (!a) return;
@@ -568,6 +594,60 @@
     $('axisHour').innerHTML = hours.map((h) => `<span>${String(h.hour).padStart(2, '0')}</span>`).join('');
   }
 
+  // ---------- กราฟเปรียบเทียบระยะเวลารอคอยเฉลี่ย รายวัน / รายเดือน ----------
+  // รายวัน = 30 วัน ถึงวันที่สิ้นสุดที่เลือก · รายเดือน = 12 เดือน ถึงเดือนของวันที่สิ้นสุด · ใช้จุดบริการและตัวเลือกเดียวกับรายชื่อ
+  let trendParams = null, trendDepName = '', trendSeq = 0;
+  const trendMode = () => (document.querySelector('input[name="trendMode"]:checked') || {}).value || 'day';
+  const savedTrend = localStorage.getItem('trend.mode');
+  if (savedTrend) document.querySelectorAll('input[name="trendMode"]').forEach((r) => { r.checked = r.value === savedTrend; });
+  document.querySelectorAll('input[name="trendMode"]').forEach((r) => r.addEventListener('change', () => {
+    localStorage.setItem('trend.mode', trendMode());
+    if (trendParams) loadTrend(trendParams, trendDepName);
+  }));
+  async function loadTrend(p, depName) {
+    trendParams = p; trendDepName = depName;
+    const my = ++trendSeq, mode = trendMode();
+    $('trendSub').textContent = (mode === 'month' ? '12 เดือน' : '30 วัน') + ' ถึง ' + thDate(p.end) + ' · ' + depName;
+    $('chartTrend').innerHTML = '<div class="empty">กำลังคำนวณ…' + (mode === 'month' ? ' (ครั้งแรกอาจใช้เวลา 1–2 นาที ครั้งต่อไปจะเร็วขึ้น)' : '') + '</div>';
+    $('axisTrend').innerHTML = ''; $('trendNote').textContent = '';
+    try {
+      const d = await API.data('wait_trend', { mode, end: p.end, dep: p.dep, appt: p.appt, fromScreen: p.fromScreen, noInv: p.noInv });
+      if (my === trendSeq) renderTrend(d);
+    } catch (e) {
+      if (my === trendSeq) $('chartTrend').innerHTML = '<div class="empty">' + esc(e.message) + '</div>';
+    }
+  }
+  const TH_DOW = ['อา.', 'จ.', 'อ.', 'พ.', 'พฤ.', 'ศ.', 'ส.'];
+  function trendLabel(period, mode) {
+    if (mode === 'month') { const [y, m] = period.split('-').map(Number); return { short: TH_MONTH[m - 1], full: TH_MONTH[m - 1] + ' ' + (y + 543), sub: String(y + 543).slice(2) }; }
+    const [y, m, dd] = period.split('-').map(Number);
+    return { short: String(dd), full: TH_DOW[new Date(y, m - 1, dd).getDay()] + ' ' + thDate(period), sub: dd === 1 || period === trendFirst ? TH_MONTH[m - 1] : '' };
+  }
+  let trendFirst = '';
+  function renderTrend(d) {
+    const pts = d.points;
+    trendFirst = pts.length ? pts[0].period : '';
+    const vals = pts.map((x) => x.avg_total).filter((v) => v !== null);
+    if (!vals.length) { $('chartTrend').innerHTML = '<div class="empty">ยังไม่มีข้อมูลเวลาบริการในช่วงนี้</div>'; return; }
+    const max = Math.max(LIMIT * 1.15, ...vals);
+    const bars = pts.map((x) => {
+      const L = trendLabel(x.period, d.mode);
+      if (x.avg_total === null) {
+        return `<div class="tgroup none" data-tip="<b>${L.full}</b>${x.count ? 'ผู้รับบริการ ' + num(x.count) + ' ราย<br>' : ''}ไม่มีข้อมูลเวลาบริการ"><div class="tval">-</div></div>`;
+      }
+      const over = x.avg_total > LIMIT;
+      const tip = `<b>${L.full}</b>เฉลี่ยรวมต่อคน ${dur(x.avg_total)}<br>ผู้รับบริการ ${num(x.count)} ราย (มีระยะเวลารวม ${num(x.with_total)} ราย)<br>เกิน 2 ชม. ${num(x.over)} ราย (${x.with_total ? Math.round((x.over / x.with_total) * 100) : 0}%)`;
+      return `<div class="tgroup${over ? ' over' : ''}" data-tip="${tip}"><div class="tval">${Math.round(x.avg_total)}</div><div class="tb" style="height:${(x.avg_total / max) * 100}%"></div></div>`;
+    }).join('');
+    $('chartTrend').innerHTML = bars + `<div class="trend-limit" style="bottom:calc((100% - 22px) * ${(LIMIT / max).toFixed(4)})"><span>2 ชม.</span></div>`;
+    $('axisTrend').innerHTML = pts.map((x) => { const L = trendLabel(x.period, d.mode); return `<span>${L.short}${L.sub ? '<i>' + L.sub + '</i>' : ''}</span>`; }).join('');
+    const withData = pts.filter((x) => x.avg_total !== null);
+    const hi = withData.reduce((a, b) => (b.avg_total > a.avg_total ? b : a)), lo = withData.reduce((a, b) => (b.avg_total < a.avg_total ? b : a));
+    const nOver = withData.filter((x) => x.avg_total > LIMIT).length;
+    const unit = d.mode === 'month' ? 'เดือน' : 'วัน';
+    $('trendNote').innerHTML = `ตัวเลขบนแท่ง = นาที · เฉลี่ยทั้งช่วง <b>${dur(d.overall)}</b> · สูงสุด ${trendLabel(hi.period, d.mode).full} ${dur(hi.avg_total)} · ต่ำสุด ${trendLabel(lo.period, d.mode).full} ${dur(lo.avg_total)} · เฉลี่ยเกิน 2 ชม. ${nOver} จาก ${withData.length} ${unit}${withData.length < pts.length ? ` · ไม่มีข้อมูลเวลาบริการ ${pts.length - withData.length} ${unit}` : ''}`;
+  }
+
   // ---------- เมนู 2: ตารางผู้รับบริการ ----------
   let lastVisits = null;
   // ตัวเลขเล็กใต้เวลา = ระยะเวลาของช่วงนั้น (from = นับจากจุดไหน) · overlap = เริ่มก่อนขั้นก่อนหน้าเสร็จ
@@ -712,13 +792,289 @@
     const rows = sortRows(d.rows.filter((r) => passFilters(r)));
     $('visitListCount').textContent = `(${num(rows.length)} ราย)${d.searchQ ? ` · ผลค้นหา “${d.searchQ}”` : ''}`;
     if (!rows.length) { $('tbody').innerHTML = '<tr><td colspan="13" class="empty">ไม่มีข้อมูล</td></tr>'; return; }
-    $('tbody').innerHTML = rows.map((r, i) => `<tr class="${r.over ? 'over' : ''}">
+    shownRows = rows;
+    $('tbody').innerHTML = rows.map((r, i) => `<tr class="pt-row${r.over ? ' over' : ''}" data-i="${i}" title="คลิกเพื่อดูข้อมูลและไทม์ไลน์">
       <td class="c">${i + 1}</td><td>${thDate(r.vstdate)}</td><td class="c">${r.vsttime || '-'}</td><td>${esc(r.hn)}</td>
       <td class="nm" title="${esc(r.ptname)}">${esc(r.ptname)}</td><td>${esc(r.department)}</td>
       <td class="c">${cellTime(r.nurse_time, r.wait_nurse, r.nurse_src, d.fromScreen ? 'ไม่มีเวลาซักประวัติที่ใช้ได้' : 'ยังไม่ได้ซักประวัติ', 'มาถึง')}</td><td class="c">${cellTime(r.doctor_time, r.wait_doctor, null, 'ยังไม่ได้พบแพทย์', r.doctor_from, r.doctor_overlap)}</td>
       <td class="c">${cellTime(r.post_time, r.wait_post, null, null, r.post_from, r.post_overlap)}</td><td class="c">${queueCell(r)}</td><td class="c">${drugCell(r)}</td><td class="c">${finCell(r)}</td>
       <td class="num total">${dur(r.total_min)}${r.over ? ' ⚠' : ''}${r.total_min !== null && !r.complete ? ' <span class="badge gray" title="ยังไม่มีเวลาจ่ายยา">ยังไม่ครบ</span>' : ''}</td></tr>`).join('');
   }
+  // ---------- คลิกแถว: popup ข้อมูลคนไข้ + ไทม์ไลน์ รอ (ส้ม) / รับบริการ (น้ำเงิน) ----------
+  // ใช้เวลาในแถวที่มีอยู่แล้ว: เปิดบริการ → ซักประวัติ (เริ่ม–เสร็จ) → แพทย์ (เริ่ม–เสร็จ) → หลังพบแพทย์ → ออกคิวรับยา → รับยา → การเงิน
+  // ช่วงซักประวัติเริ่ม–เสร็จ และแพทย์เริ่ม–เสร็จ = รับบริการ · ช่วงอื่น = รอ (ชื่อตามจุดถัดไป)
+  let shownRows = [];
+  const ptModal = $('ptModal');
+  const toMin = (t) => { const m = /^(\d{1,2}):(\d{2})/.exec(t || ''); return m ? Number(m[1]) * 60 + Number(m[2]) : null; };
+  const hm = (m) => `${String(Math.floor(m / 60) % 24).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`;
+  const tlMin = (n) => (n >= 60 ? `${Math.floor(n / 60)} ชม. ${n % 60} นาที` : `${n} นาที`);
+  function timeline(r, fromScreen) {
+    const start = toMin(fromScreen ? r.start_time : r.vsttime);
+    if (start === null) return null;
+    // จุดเวลา (ข้ามเที่ยงคืน: เวลาน้อยกว่าจุดเริ่ม = วันถัดไป)
+    const at = (t) => { let m = toMin(t); if (m === null) return null; if (m < start) m += 1440; return m - start <= 1440 ? m : null; };
+    const ev = [
+      { k: 'nurse', t: fromScreen ? null : at(r.nurse_time), wait: 'รอซักประวัติ', name: 'เริ่มซักประวัติ' },
+      { k: 'nurseEnd', t: at(r.nurse_end), name: 'ซักประวัติเสร็จ' },
+      { k: 'doctor', t: at(r.doctor_time), wait: 'รอพบแพทย์', name: 'แพทย์เริ่มตรวจ' },
+      { k: 'doctorEnd', t: at(r.doctor_end), name: 'แพทย์ตรวจเสร็จ' },
+      { k: 'post', t: at(r.post_time), wait: 'รอหลังพบแพทย์', name: 'หลังพบแพทย์บันทึก' },
+      { k: 'queue', t: r.no_drug ? null : at(r.queue_time), wait: 'รอออกคิวรับยา', name: 'ออกคิวรับยา' },
+      // จ่ายยา: เริ่ม–เสร็จที่จุดจ่ายยา (OPD-RX-DISPENSE) · เวลาได้รับยาที่อยู่ในช่วงนี้ ไม่ต้องแสดงซ้ำ
+      { k: 'disp', t: r.no_drug ? null : at(r.disp_begin), wait: 'รอจ่ายยา', name: 'เริ่มจ่ายยา' },
+      { k: 'dispEnd', t: r.no_drug ? null : at(r.disp_end), name: 'จ่ายยาเสร็จ' },
+      { k: 'drug', t: at(r.drug_time), wait: 'รอจ่ายยา', name: 'ได้รับยา' },
+      // การเงิน: เริ่ม–เสร็จ (OPD-FINANCE) · ไม่มีเวลาเริ่ม ใช้เวลาเดียว
+      { k: 'finBegin', t: at(r.fin_begin), wait: 'รอชำระเงิน', name: 'เริ่มชำระเงิน' },
+      { k: 'fin', t: at(r.fin_time), wait: 'รอชำระเงิน', name: r.fin_begin ? 'ชำระเงินเสร็จ' : 'การเงิน' },
+    ].filter((e) => e.t !== null).sort((a, b) => a.t - b.t);
+    // มีเวลาที่จุดจ่ายยา: ใช้ช่วงจ่ายยาแทนเวลาได้รับยา (ไม่แสดงซ้ำ)
+    if (ev.some((e) => e.k === 'disp')) { const i = ev.findIndex((e) => e.k === 'drug'); if (i >= 0) ev.splice(i, 1); }
+    // กลับบ้าน = จุดสุดท้ายเสมอ: ส่งคิวห้องกลับบ้าน · ไม่มี = เวลาสุดท้ายที่บันทึก · เร็วกว่าจุดสุดท้าย = ใช้เวลาจุดสุดท้าย (0 นาที)
+    {
+      const lastT = ev.length ? ev[ev.length - 1].t : start;
+      const h = at(r.home_time);
+      const t = h === null ? lastT : Math.max(h, lastT);
+      const note = r.home_src === 'none' || h === null ? 'ไม่มีเวลาส่งกลับบ้าน ใช้เวลาจุดสุดท้าย'
+        : r.home_src === 'last' ? 'ไม่มีคิวห้องกลับบ้าน ใช้เวลาสุดท้ายที่บันทึกใน visit'
+        : h < lastT ? `ส่งคิวกลับบ้าน (${hm(h)} น.) ก่อนจุดสุดท้าย จึงใช้เวลาจุดสุดท้าย ${hm(lastT)} น. เป็นเวลากลับบ้าน` : null;
+      ev.push({ k: 'home', t, wait: 'กลับบ้าน', name: 'ส่งกลับบ้าน', home: true, note });
+    }
+    // เวลาเสร็จของการเงิน = จุดจบช่วงรับบริการ ไม่ใช่จุดใหม่ที่ต้องรอ
+    { const f = ev.find((e) => e.k === 'fin'); if (f && r.fin_begin) delete f.wait; }
+    if (!ev.length) return null;
+    const T = Object.fromEntries(ev.map((e) => [e.k, e.t]));
+    // ช่วงรับบริการ: เริ่ม → เสร็จ ของซักประวัติ / แพทย์ (ไม่มีเวลาเสร็จ = ไม่มีช่วงรับบริการ)
+    const svc = [];
+    if (fromScreen && T.nurseEnd !== undefined) svc.push([start, T.nurseEnd, 'ซักประวัติ']);
+    if (T.nurse !== undefined && T.nurseEnd > T.nurse) svc.push([T.nurse, T.nurseEnd, 'ซักประวัติ']);
+    if (T.doctor !== undefined && T.doctorEnd > T.doctor) svc.push([T.doctor, T.doctorEnd, 'ตรวจ']);
+    if (T.disp !== undefined && T.dispEnd > T.disp) svc.push([T.disp, T.dispEnd, 'จ่ายยา']);
+    if (T.finBegin !== undefined && T.fin > T.finBegin) svc.push([T.finBegin, T.fin, 'ชำระเงิน']);
+    const segs = [];
+    const END_LABEL = { nurseEnd: 'ซักประวัติ', doctorEnd: 'ตรวจ', dispEnd: 'จ่ายยา', fin: 'ชำระเงิน' };
+    let prev = start;
+    for (const e of ev) {
+      // เวลาตรงกับจุดก่อนหน้า (นาทีเดียวกัน): ยังแสดงช่วงนี้ เป็น 0 นาที · จุดที่เป็นเวลาเสร็จของซักประวัติ/แพทย์ ไม่ต้องแสดง
+      if (e.home) { segs.push({ from: prev, to: Math.max(prev, e.t), svc: false, home: true, label: 'กลับบ้าน', at: e.note }); prev = Math.max(prev, e.t); continue; }
+      if (e.t === prev) {
+        if (e.wait) segs.push({ from: prev, to: prev, svc: false, label: e.wait, at: e.name + ' เวลาเดียวกับจุดก่อนหน้า' });
+        else if (END_LABEL[e.k] && !(segs.length && segs[segs.length - 1].label === END_LABEL[e.k])) segs.push({ from: prev, to: prev, svc: true, label: END_LABEL[e.k], at: 'เริ่มและเสร็จในนาทีเดียวกัน (ไม่ถึง 1 นาที)' });
+        continue;
+      }
+      const s = e.wait ? null : svc.find(([a, b]) => prev >= a && e.t <= b);
+      // จุดหลัก (ได้รับยา ฯลฯ) เกิดระหว่างช่วงรับบริการ: ตัดช่วงรับบริการตรงนั้น ให้เห็นทั้งสองช่วง
+      const inSvc = !s && svc.find(([a, b]) => prev >= a && e.t <= b);
+      const label = s ? s[2] : inSvc ? inSvc[2] : e.wait || 'รอ' + e.name;
+      const isSvc = !!(s || inSvc);
+      const last = segs[segs.length - 1];
+      if (last && last.to > last.from && last.svc === isSvc && last.label === label && !last.at) last.to = e.t;
+      else segs.push({ from: prev, to: e.t, svc: isSvc, label });
+      if (inSvc && e.wait) segs.push({ from: e.t, to: e.t, svc: false, label: e.wait, at: e.name + ' ระหว่าง' + inSvc[2] });
+      prev = e.t;
+    }
+    if (!segs.length) return null;
+    const end = segs[segs.length - 1].to;
+    return { start, end, segs, events: [{ t: start, name: fromScreen ? 'เริ่มซักประวัติ' : 'เปิดบริการ (มาถึง)' }, ...ev.map((e) => ({ t: e.t, name: e.name }))] };
+  }
+  function openPatient(r, fs) {
+    const fromScreen = fs !== undefined ? fs : lastVisits && lastVisits.fromScreen;
+    const tl = timeline(r, fromScreen);
+    $('ptTitle').textContent = 'ข้อมูลผู้รับบริการ · ' + r.ptname;
+    const info = [
+      ['HN', esc(r.hn)], ['VN', esc(r.vn)], ['ชื่อ-สกุล', esc(r.ptname)], ['วันที่รับบริการ', thDate(r.vstdate)],
+      ['เวลาเปิดบริการ', r.vsttime ? r.vsttime + ' น.' : '-'], ['จุดบริการ', esc(r.department)],
+      ['ยา', r.no_drug ? 'ไม่มียา' : r.drug_time ? `ได้รับยา ${r.drug_time} น.` : 'ยังไม่ได้รับยา'],
+      ['ระยะเวลารวม (เกณฑ์ 2 ชม.)', `<b class="${r.over ? 'over-val' : ''}">${dur(r.total_min)}${r.over ? ' ⚠ เกิน 2 ชม.' : ''}</b>`],
+    ].map(([k, v]) => `<div><span>${k}</span><b>${v}</b></div>`).join('');
+    let html = `<div class="pt-info">${info}</div>`;
+    if (!tl) {
+      html += '<div class="empty">ยังไม่มีเวลาบริการพอจะสร้างไทม์ไลน์</div>';
+    } else {
+      const total = tl.end - tl.start;
+      const wait = tl.segs.filter((s) => !s.svc && !s.home).reduce((a, s) => a + s.to - s.from, 0);
+      const longest = tl.segs.filter((s) => !s.svc && !s.home).sort((a, b) => b.to - b.from - (a.to - a.from))[0];
+      const homeMin = tl.segs.filter((s) => s.home).reduce((a, s) => a + s.to - s.from, 0);
+      // หน้าตาเดียวกับแถวจุดบริการ / รายคน ในแดชบอร์ดเวลา
+      const parts = tl.segs.map((s) => ({ label: s.label, svc: s.svc, home: s.home, min: s.to - s.from, tip: `${s.label} ${hm(s.from)}–${hm(s.to)} น. · ${tlMin(s.to - s.from)}` }));
+      html += `<div class="vt-pt pt-tl"><div class="vt-head"><span class="vt-name"><b>${esc(r.ptname)}</b> <span class="muted">(HN ${esc(r.hn)})</span></span>
+        <span class="vt-stat">รวม <b class="${total > LIMIT ? 'over-val' : ''}">${tlMin(total)}</b> · รอ <b>${tlMin(wait)}</b></span>
+        <span class="vt-peak" title="${esc(tl.events[0].name)} → ส่งกลับบ้าน">🕘 มา <b>${hm(tl.start)}</b> → กลับบ้าน <b>${hm(tl.end)}</b> น.</span>
+        ${r.over ? '<span class="badge red">⚠ เกิน 2 ชม.</span>' : ''}</div>
+        <div class="vt-bars">${tlBars(parts)}</div></div>
+      <div class="tl-legend"><span><i class="wait"></i>รอ ${tlMin(wait)}</span><span><i class="svc"></i>รับบริการ ${tlMin(total - wait - homeMin)}</span><span><i class="home"></i>กลับบ้าน ${tlMin(homeMin)}</span>${longest ? `<span class="muted">· จุดที่รอนานที่สุดคือ${esc(longest.label)} (${tlMin(longest.to - longest.from)})</span>` : ''}</div>
+      <h4>ลำดับเวลา</h4>
+      <ol class="tl-steps">${tl.segs.map((s) => `<li class="${s.home ? 'home' : s.svc ? 'svc' : 'wait'}"><span class="t">${s.to > s.from ? `${hm(s.from)}–${hm(s.to)} น.` : `${hm(s.from)} น.`}</span><i></i>${esc(s.label)}${s.at ? ` <small class="muted">· ${esc(s.at)}</small>` : ''} <b>${tlMin(s.to - s.from)}</b></li>`).join('')}</ol>
+      <p class="note">ช่วงซักประวัติ แพทย์ตรวจ จ่ายยา และชำระเงิน (เวลาเริ่ม–เสร็จ) = รับบริการ · ช่วงอื่นนับเป็นการรอ ตั้งชื่อตามจุดถัดไป · กลับบ้าน = จุดสุดท้ายถึงเวลาส่งคิวห้องกลับบ้าน (ไม่มี ใช้เวลาสุดท้ายที่บันทึก) · ความยาวแถบย่อส่วนช่วงที่นาน ดูเวลาจริงจากตัวเลข · เวลาละเอียดถึงนาที${tl.end - tl.start !== Math.round(r.total_min ?? -1) && r.total_min !== null ? ' · ไทม์ไลน์รวมจุดการเงินและกลับบ้านด้วย จึงอาจยาวกว่าระยะเวลารวมตามเกณฑ์ 2 ชม.' : ''}</p>`;
+    }
+    $('ptBody').innerHTML = html;
+    ptModal.classList.add('show');
+    layoutLabels($('ptBody'), 30);
+  }
+  // จัดป้ายไม่ให้ทับกัน: ชั้นแรกติดแถบ ชนกันก็ขยับออกไปอีกชั้น
+  function layoutLabels(root, LANE = 42) {
+    (root || $('ptBody')).querySelectorAll('.tl-row').forEach((rowEl) => {
+      const W = rowEl.clientWidth, ends = [];
+      if (!W) return; // ซ่อนอยู่ จัดใหม่ตอนแสดง
+      let lanes = 1;
+      rowEl.querySelectorAll('.tl-lab').forEach((el) => {
+        const lw = el.offsetWidth;
+        if (el.dataset.pos === undefined) el.dataset.pos = parseFloat(el.style.left); // % เดิม (จัดซ้ำได้)
+        let left = (Number(el.dataset.pos) / 100) * W - lw / 2;
+        left = Math.max(0, Math.min(W - lw, left));
+        let lane = ends.findIndex((x) => left >= x + 6);
+        if (lane < 0) { lane = ends.length; ends.push(0); }
+        ends[lane] = left + lw;
+        lanes = Math.max(lanes, lane + 1);
+        el.style.left = left + 'px';
+        el.style[rowEl.classList.contains('top') ? 'bottom' : 'top'] = lane * LANE + 'px';
+      });
+      rowEl.style.height = lanes * LANE + 'px';
+    });
+  }
+  $('tbody').addEventListener('click', (e) => {
+    const tr = e.target.closest('tr.pt-row');
+    if (tr && shownRows[tr.dataset.i]) openPatient(shownRows[tr.dataset.i]);
+  });
+  ptModal.addEventListener('click', (e) => { if (e.target === ptModal || e.target.closest('[data-close]')) ptModal.classList.remove('show'); });
+  document.addEventListener('keydown', (e) => { if (e.key === 'Escape') ptModal.classList.remove('show'); });
+
+  // ---------- แดชบอร์ดเวลา: ไทม์ไลน์เฉลี่ยตามจุดบริการ / รายคน ----------
+  // ใช้ไทม์ไลน์เดียวกับ popup · เฉลี่ยแต่ละขั้น = เฉลี่ยจากผู้ที่มีขั้นนั้น · เวลารวม/รอ = เฉลี่ยต่อคน
+  const STEP_ORDER = ['รอซักประวัติ', 'ซักประวัติ', 'รอพบแพทย์', 'ตรวจ', 'รอหลังพบแพทย์', 'รอออกคิวรับยา', 'รอจ่ายยา', 'จ่ายยา', 'รอชำระเงิน', 'ชำระเงิน', 'กลับบ้าน'];
+  const SVC_STEPS = new Set(['ซักประวัติ', 'ตรวจ', 'จ่ายยา', 'ชำระเงิน']);
+  let vtData = null, vtRoom = null, vtShown = 0, vtMultiDay = false;
+  const VT_PAGE = 60;
+  function vtPrep(d) {
+    return d.rows.map((r) => {
+      const tl = timeline(r, d.fromScreen);
+      if (!tl) return { r, tl: null };
+      const total = tl.end - tl.start, wait = tl.segs.filter((s) => !s.svc && !s.home).reduce((a, s) => a + s.to - s.from, 0);
+      const steps = {};
+      for (const s of tl.segs) steps[s.label] = (steps[s.label] || 0) + (s.to - s.from);
+      return { r, tl, total, wait, steps };
+    });
+  }
+  function vtSummary(items) {
+    const ok = items.filter((x) => x.tl);
+    const labels = [...STEP_ORDER];
+    for (const x of ok) for (const k of Object.keys(x.steps)) if (!labels.includes(k)) labels.push(k);
+    const steps = labels.map((label) => {
+      const v = ok.filter((x) => x.steps[label] !== undefined).map((x) => x.steps[label]);
+      return v.length ? { label, svc: SVC_STEPS.has(label), home: label === 'กลับบ้าน', min: v.reduce((a, b) => a + b, 0) / v.length, n: v.length } : null;
+    }).filter(Boolean);
+    const av = (k) => (ok.length ? ok.reduce((a, x) => a + x[k], 0) / ok.length : null);
+    // ช่วงเวลาที่เปิด visit มากที่สุด (รายชั่วโมงตามเวลาเปิด visit)
+    const hours = new Array(24).fill(0);
+    for (const x of items) { const h = parseInt(String(x.r.vsttime || '').slice(0, 2), 10); if (h >= 0 && h < 24) hours[h]++; }
+    const peakN = Math.max(...hours), peak = peakN ? hours.indexOf(peakN) : null;
+    return { count: items.length, withTl: ok.length, total: av('total'), wait: av('wait'), over: items.filter((x) => x.r.over).length, steps, peak, peakN };
+  }
+  const fmtMin = (m) => (m === null ? '-' : tlMin(Math.round(m)));
+  // แถบไทม์ไลน์ + ป้าย (ส้มบน / น้ำเงินล่าง) · parts = [{ label, svc, min, tip }]
+  function tlBars(parts) {
+    const unit = (p) => Math.max(1.2, Math.sqrt(p.min));
+    const sumU = parts.reduce((a, p) => a + unit(p), 0) || 1;
+    let acc = 0;
+    const mids = parts.map((p) => { const w = (unit(p) / sumU) * 100, m = acc + w / 2; acc += w; return { w, m }; });
+    const lab = (p) => `<small>${esc(p.label)}</small><b>${fmtMin(p.min)}</b>`;
+    const row = (svc) => parts.map((p, i) => (p.svc === svc ? `<div class="tl-lab${p.home ? ' home' : ''}" style="left:${mids[i].m}%">${lab(p)}</div>` : '')).join('');
+    return `<div class="tl-row top">${row(false)}</div>
+      <div class="tl-bar">${parts.map((p, i) => `<div class="tl-seg ${p.home ? 'home' : p.svc ? 'svc' : 'wait'}" style="flex:0 1 ${mids[i].w}%" title="${esc(p.tip || p.label + ' ' + fmtMin(p.min))}"></div>`).join('')}</div>
+      <div class="tl-row bottom">${row(true)}</div>`;
+  }
+  function vtDepHtml(g, sel) {
+    const s = g.sum;
+    const parts = s.steps.map((x) => ({ ...x, tip: `${x.label} เฉลี่ย ${fmtMin(x.min)} (จาก ${num(x.n)} ราย)` }));
+    return `<div class="vt-dep${sel ? ' sel' : ''}" data-dep="${esc(g.depcode)}" title="คลิกเพื่อดูรายชื่อผู้รับบริการของจุดนี้">
+      <div class="vt-head"><span class="vt-name"><b>${esc(g.department)}</b> <span class="muted">(${num(s.count)} ราย)</span></span>
+        <span class="vt-stat">เฉลี่ยรวม <b class="${s.total > LIMIT ? 'over-val' : ''}">${fmtMin(s.total)}</b> · รอ <b>${fmtMin(s.wait)}</b></span>
+        ${s.peak !== null ? `<span class="vt-peak" title="ช่วงชั่วโมงที่เปิด visit มากที่สุด">🕘 เปิด visit มากสุด <b>${String(s.peak).padStart(2, '0')}:00–${String(s.peak).padStart(2, '0')}:59</b> (${num(s.peakN)} ราย)</span>` : ''}
+        ${s.over ? `<span class="badge red">⚠ เกิน 2 ชม. ${num(s.over)} ราย</span>` : ''}${s.withTl < s.count ? `<span class="muted vt-miss">ไม่มีเวลาบริการ ${num(s.count - s.withTl)} ราย</span>` : ''}</div>
+      <div class="vt-bars">${parts.length ? tlBars(parts) : '<div class="vt-none">ยังไม่มีเวลาบริการ</div>'}</div></div>`;
+  }
+  function renderVtime(d) {
+    vtData = { d, items: vtPrep(d) };
+    vtMultiDay = new Set(d.rows.map((r) => r.vstdate)).size > 1;
+    const groups = new Map();
+    for (const x of vtData.items) {
+      const k = x.r.depcode || '';
+      if (!groups.has(k)) groups.set(k, { depcode: k, department: x.r.department, items: [] });
+      groups.get(k).items.push(x);
+    }
+    vtData.groups = [...groups.values()].map((g) => ({ ...g, sum: vtSummary(g.items) }));
+    if (vtRoom !== null && !groups.has(vtRoom)) vtRoom = null;
+    drawVtDeps();
+    if (vtRoom !== null) openVtRoom(vtRoom); else showVtRooms();
+  }
+  function drawVtDeps() {
+    if (!vtData) return;
+    const k = $('vtSort').value;
+    const gs = [...vtData.groups].sort((a, b) => (k === 'count' ? b.sum.count - a.sum.count : (b.sum[k] ?? -1) - (a.sum[k] ?? -1)));
+    const all = vtSummary(vtData.items);
+    $('vtDepCount').textContent = `(${num(gs.length)} จุดบริการ · ${num(all.count)} ราย)`;
+    $('vtDeps').innerHTML = gs.length ? vtDepHtml({ depcode: '*', department: 'ภาพรวมทุกจุดบริการ', sum: all }).replace('class="vt-dep', 'class="vt-dep vt-all') + gs.map((g) => vtDepHtml(g)).join('')
+      : '<div class="empty">ไม่มีข้อมูล</div>';
+    requestAnimationFrame(() => layoutLabels($('vtDeps'), 30));
+  }
+  function showVtRooms() {
+    vtRoom = null;
+    $('vtRoomCard').classList.add('hidden'); $('vtDepCard').classList.remove('hidden');
+    requestAnimationFrame(() => layoutLabels($('vtDeps'), 30));
+  }
+  function vtRoomItems() {
+    const g = vtRoom === '*' ? { items: vtData.items } : vtData.groups.find((x) => x.depcode === vtRoom);
+    let list = g ? g.items : [];
+    if ($('vtOnlyOver').checked) list = list.filter((x) => x.r.over);
+    const k = $('vtPtSort').value;
+    return [...list].sort((a, b) => (k === 'time' ? String(a.r.vstdate + (a.r.vsttime || '')).localeCompare(b.r.vstdate + (b.r.vsttime || '')) : (b[k] ?? -1) - (a[k] ?? -1)));
+  }
+  // รายคน: หน้าตาเดียวกับแถวจุดบริการ (ซ้าย = ข้อมูล/เวลา · ขวา = ไทม์ไลน์)
+  function vtPtHtml(x, i) {
+    const r = x.r;
+    const head = `<div class="vt-head"><span class="vt-name"><span class="vt-no">${i + 1}</span> <b>${esc(r.ptname)}</b> <span class="muted">(HN ${esc(r.hn)})</span></span>
+      ${x.tl ? `<span class="vt-stat">รวม <b class="${x.total > LIMIT ? 'over-val' : ''}">${tlMin(x.total)}</b> · รอ <b>${tlMin(x.wait)}</b></span>` : ''}
+      <span class="vt-peak" title="เวลาเปิด visit → เวลากลับบ้าน">🕘 มา <b>${r.vsttime ? r.vsttime.slice(0, 5) : '-'}</b>${x.tl ? ` → กลับบ้าน <b>${hm(x.tl.end)}</b>` : ''} น.${vtMultiDay ? ` · ${thDate(r.vstdate)}` : ''}</span>
+      ${r.over ? '<span class="badge red">⚠ เกิน 2 ชม.</span>' : ''}</div>`;
+    if (!x.tl) return `<div class="vt-pt" data-i="${i}">${head}<div class="vt-bars"><div class="vt-none">ยังไม่มีเวลาบริการ</div></div></div>`;
+    const parts = x.tl.segs.map((s) => ({ label: s.label, svc: s.svc, home: s.home, min: s.to - s.from, tip: `${s.label} ${hm(s.from)}–${hm(s.to)} น. · ${tlMin(s.to - s.from)}` }));
+    return `<div class="vt-pt" data-i="${i}" title="คลิกเพื่อดูรายละเอียด">${head}<div class="vt-bars">${tlBars(parts)}</div></div>`;
+  }
+  let vtList = [];
+  function openVtRoom(dep) {
+    vtRoom = dep;
+    const g = dep === '*' ? { department: 'ทุกจุดบริการ', sum: vtSummary(vtData.items) } : vtData.groups.find((x) => x.depcode === dep);
+    if (!g) return showVtRooms();
+    $('vtDepCard').classList.add('hidden'); $('vtRoomCard').classList.remove('hidden');
+    $('vtRoomName').textContent = g.department;
+    $('vtRoomAvg').innerHTML = vtDepHtml({ ...g, depcode: dep }).replace('class="vt-dep', 'class="vt-dep vt-avg').replace(/<span class="vt-name"><b>[^<]*<\/b>/, '<span class="vt-name"><b>เฉลี่ยของจุดนี้</b>');
+    vtList = vtRoomItems(); vtShown = 0;
+    $('vtRoomCount').textContent = `(${num(vtList.length)} ราย)`;
+    $('vtPts').innerHTML = vtList.length ? '' : '<div class="empty">ไม่มีข้อมูล</div>';
+    moreVt();
+    requestAnimationFrame(() => layoutLabels($('vtRoomAvg'), 30));
+  }
+  function moreVt() {
+    const part = vtList.slice(vtShown, vtShown + VT_PAGE);
+    const box = document.createElement('div');
+    box.innerHTML = part.map((x, j) => vtPtHtml(x, vtShown + j)).join('');
+    $('vtPts').appendChild(box);
+    vtShown += part.length;
+    $('vtMore').classList.toggle('hidden', vtShown >= vtList.length);
+    $('vtMore').textContent = `แสดงเพิ่ม (เหลือ ${num(vtList.length - vtShown)} ราย)`;
+    requestAnimationFrame(() => layoutLabels(box, 30));
+  }
+  $('vtDeps').addEventListener('click', (e) => { const el = e.target.closest('.vt-dep'); if (el) { openVtRoom(el.dataset.dep); window.scrollTo(0, 0); } });
+  $('vtBack').addEventListener('click', showVtRooms);
+  $('vtMore').addEventListener('click', moreVt);
+  $('vtSort').addEventListener('change', drawVtDeps);
+  ['vtPtSort', 'vtOnlyOver'].forEach((id) => $(id).addEventListener('change', () => { if (vtRoom !== null) openVtRoom(vtRoom); }));
+  $('vtPts').addEventListener('click', (e) => {
+    const el = e.target.closest('.vt-pt');
+    if (el && vtList[el.dataset.i]) { openPatient(vtList[el.dataset.i].r, vtData.d.fromScreen); }
+  });
+  window.addEventListener('resize', () => { if (view === 'vtime') { layoutLabels($('vtDeps'), 30); layoutLabels($('vtRoomAvg'), 30); layoutLabels($('vtPts'), 30); } });
+
   // ค้นหา HN / ชื่อ / นามสกุล: ส่งคำค้นไปเซิร์ฟเวอร์ (ข้อมูลในหน้าเว็บปิดบังไว้ ค้นจากหน้าเว็บไม่ได้) · ล้างคำค้น = กลับไปรายชื่อทั้งหมด
   let fullVisits = null, searchT = 0, searchSeq = 0;
   async function runSearch() {
@@ -930,9 +1286,10 @@
     const u = lastUsage || {};
     const total = Object.values(u).reduce((a, b) => a + b, 0);
     const isEr = view === 'er';
-    modal.querySelector('.about-opd').classList.toggle('hidden', isEr);
+    modal.querySelector('.about-opd').classList.toggle('hidden', isEr || view === 'vtime');
+    modal.querySelector('.about-vtime').classList.toggle('hidden', view !== 'vtime');
     modal.querySelector('.about-er').classList.toggle('hidden', !isEr);
-    $('aboutTitle').textContent = isEr ? 'ℹ About · ห้องฉุกเฉิน (ER) คิดจากอะไร' : 'ℹ About · OPD คิดจากอะไร';
+    $('aboutTitle').textContent = isEr ? 'ℹ About · ห้องฉุกเฉิน (ER) คิดจากอะไร' : view === 'vtime' ? 'ℹ About · แดชบอร์ดเวลาผู้มารับบริการ OPD นับเวลาจากไหน' : 'ℹ About · แดชบอร์ดข้อมูลผู้มารับบริการ OPD คิดจากอะไร';
     $(isEr ? 'aboutDrugEr' : 'aboutDrug').innerHTML = s && s.drug ? s.drug.map((d) => `<li class="${d.available ? '' : 'na'}">${esc(d.label)}
         ${d.available ? (u[d.short] ? `<span class="badge green">ใช้ ${num(u[d.short])} ราย</span>` : '<span class="badge gray">ไม่มีข้อมูลในช่วงนี้</span>')
           : '<span class="badge gray">ไม่มีตารางนี้</span>'}</li>`).join('')
