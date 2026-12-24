@@ -16,6 +16,7 @@
       <nav class="menu">
         <a href="#visits" data-view="visits"><span class="ico">📋</span>แดชบอร์ดข้อมูลผู้มารับบริการ OPD</a>
         <a href="#vtime" data-view="vtime"><span class="ico">⏳</span>แดชบอร์ดเวลาผู้มารับบริการ OPD</a>
+        <a href="#vcmp" data-view="vcmp"><span class="ico">📊</span>เปรียบเทียบระยะเวลาเฉลี่ย</a>
         <div class="menu-head">คิวตามขั้นตอน (เรียลไทม์)</div>
         <a href="#pre" data-view="pre"><span class="ico">🩺</span>ก่อนพบแพทย์ <span class="badge gray m-nav-badge hidden" id="cnt-pre"></span></a>
         <a href="#doctor" data-view="doctor"><span class="ico">👨‍⚕️</span>ห้องตรวจแพทย์ <span class="badge gray m-nav-badge hidden" id="cnt-doctor"></span></a>
@@ -218,6 +219,19 @@
         </div>
       </section>
 
+      <!-- เปรียบเทียบระยะเวลาเฉลี่ยรายวัน: ไทม์ไลน์เฉลี่ยของแต่ละวันในช่วงที่เลือก · คลิกวัน = แยกตามจุดบริการของวันนั้น -->
+      <section id="view-vcmp" class="hidden">
+        <div class="card" id="cmpCard">
+          <div class="card-title">เปรียบเทียบระยะเวลาเฉลี่ยรายวัน <span class="muted" id="cmpCount"></span>
+            <span class="vt-tools">
+              <label>เรียงตาม <select id="cmpSort"><option value="date">วันที่ (เก่า → ใหม่)</option><option value="dateDesc">วันที่ (ใหม่ → เก่า)</option><option value="total">เวลาเฉลี่ยรวม (มากไปน้อย)</option><option value="wait">เวลารอเฉลี่ย (มากไปน้อย)</option><option value="count">จำนวนผู้รับบริการ</option></select></label>
+            </span>
+          </div>
+          <div class="card-sub">1 แถว = 1 วัน · เวลานับแบบเดียวกับแดชบอร์ดเวลาผู้มารับบริการ OPD · สีส้ม = รอ · สีน้ำเงิน = รับบริการ · สีเขียว = กลับบ้าน · ตัวเลข = เวลาเฉลี่ยของขั้นนั้น · ▲▼ = เทียบกับเฉลี่ยทุกวัน · คลิกที่วันเพื่อดูแยกตามจุดบริการของวันนั้น · เลือกได้สูงสุด 62 วัน</div>
+          <div id="cmpDays"><div class="empty">เลือกช่วงวันที่ แล้วกด “แสดงข้อมูล”</div></div>
+        </div>
+      </section>
+
       <section id="view-visits" class="hidden">
         <div class="kpis kpis-3" id="visitKpis"></div>
         <div class="card" data-collapse="visitList">
@@ -336,6 +350,16 @@
         <button type="button" class="modal-x" data-close title="ปิด">×</button>
       </div>
       <div class="modal-body">
+        <div class="about-vcmp">
+        <p class="about-lead">เมนู <b>เปรียบเทียบระยะเวลาเฉลี่ย</b> · ไทม์ไลน์เฉลี่ย 1 แถวต่อ 1 วัน ตามช่วงวันที่ที่เลือก เพื่อเทียบเวลาของแต่ละวัน · ตัวกรองเหมือนแดชบอร์ดข้อมูลผู้มารับบริการ OPD</p>
+        <ul>
+          <li>แต่ละวันคิดเวลาแบบเดียวกับ <b>แดชบอร์ดเวลาผู้มารับบริการ OPD</b> ทุกอย่าง (ตารางด้านล่าง) เพียงแต่สรุปตามวันที่มารับบริการ (<code>ovst.vstdate</code>) แทนจุดบริการ</li>
+          <li>แถวบนสุด = <b>เฉลี่ยทุกวัน</b> ในช่วงที่เลือก (เฉลี่ยต่อคน รวมทุกวัน) · ▲ สีแดง = วันนั้นนานกว่าเฉลี่ยทุกวัน · ▼ สีเขียว = เร็วกว่า</li>
+          <li>คลิกที่วัน = แสดงไทม์ไลน์เฉลี่ยแยกตามจุดบริการที่ส่งตรวจของวันนั้น (คลิกอีกครั้งเพื่อซ่อน)</li>
+          <li>ดึงข้อมูลทีละวัน (สูงสุด 62 วัน) จึงไม่ติดเพดาน 20,000 visit · วันที่ผ่านมาแล้วจำไว้ในหน้าเว็บ เปิดซ้ำได้เร็ว (วันนี้ดึงใหม่ทุกครั้ง)</li>
+          <li>เวลาบริการ (<code>ovst_service_time</code>) มีตั้งแต่ราวกลาง พ.ย. 2569 · วันก่อนหน้านั้นจึงไม่มีไทม์ไลน์</li>
+        </ul>
+        </div>
         <div class="about-vtime">
         <p class="about-lead">เมนู <b>แดชบอร์ดเวลาผู้มารับบริการ OPD</b> · ไทม์ไลน์ตั้งแต่เปิด visit จนถึงกลับบ้าน สรุปเฉลี่ยตามจุดบริการที่ส่งตรวจ (<code>ovst.main_dep</code>) · คลิกที่ห้อง = รายคน · คลิกที่คน = รายละเอียด · ตัวกรองเหมือนแดชบอร์ดข้อมูลผู้มารับบริการ OPD</p>
         <h4>แต่ละช่วงนับจากไหน</h4>

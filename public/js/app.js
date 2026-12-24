@@ -115,13 +115,14 @@
   let view = 'dashboard';
   const STAGE_TITLES = { pre: 'ก่อนพบแพทย์', doctor: 'ห้องตรวจแพทย์', post: 'หลังพบแพทย์', rx: 'ห้องจ่ายยา', fin: 'การเงิน' };
   const isStage = (v) => Object.prototype.hasOwnProperty.call(STAGE_TITLES, v);
-  const TITLES = { dashboard: 'แดชบอร์ดการมารับบริการ', visits: 'แดชบอร์ดข้อมูลผู้มารับบริการ OPD', vtime: 'แดชบอร์ดเวลาผู้มารับบริการ OPD', er: 'ห้องฉุกเฉิน (ER)', appt: 'รายชื่อผู้ป่วยนัดหมาย', ...STAGE_TITLES };
+  const TITLES = { dashboard: 'แดชบอร์ดการมารับบริการ', visits: 'แดชบอร์ดข้อมูลผู้มารับบริการ OPD', vtime: 'แดชบอร์ดเวลาผู้มารับบริการ OPD', vcmp: 'เปรียบเทียบระยะเวลาเฉลี่ย', er: 'ห้องฉุกเฉิน (ER)', appt: 'รายชื่อผู้ป่วยนัดหมาย', ...STAGE_TITLES };
   function setView(v) {
     view = TITLES[v] ? v : 'dashboard';
     document.querySelectorAll('.menu a').forEach((a) => a.classList.toggle('active', a.dataset.view === view));
     $('view-dashboard').classList.toggle('hidden', view !== 'dashboard');
     $('view-visits').classList.toggle('hidden', view !== 'visits');
     $('view-vtime').classList.toggle('hidden', view !== 'vtime');
+    $('view-vcmp').classList.toggle('hidden', view !== 'vcmp');
     $('view-er').classList.toggle('hidden', view !== 'er');
     $('view-stage').classList.toggle('hidden', !isStage(view));
     $('view-appt').classList.toggle('hidden', view !== 'appt');
@@ -165,6 +166,11 @@
     setView(h);
     if (isStage(view)) { $('stageSearch').value = ''; roomCombo.el.classList.remove('open'); loadStages(true); return; }
     if (view === 'appt') { loadAppt(true); return; }
+    // เปิดเมนูเปรียบเทียบครั้งแรกโดยเลือกไว้วันเดียว: ตั้งเป็น 7 วันล่าสุดให้
+    if (view === 'vcmp' && cmpFirst) {
+      cmpFirst = false;
+      if ($('dStart').value === $('dEnd').value) { const d = new Date($('dEnd').value + 'T00:00:00'); d.setDate(d.getDate() - 6); $('dStart').value = ymd(d); }
+    }
     load();
   }
   window.addEventListener('hashchange', route);
@@ -214,7 +220,13 @@
       const range = start === end ? thDate(start) : `${thDate(start)} – ${thDate(end)}`;
       const depName = (combo.value ? combo.label(combo.cur()) : 'ทุกจุดบริการ') + (appt ? ' · เฉพาะผู้ป่วยนัด' : ' · ผู้ป่วยทั้งหมด') + (fromScreen ? ' · เริ่มนับจากซักประวัติ' : '') + (exN ? ` · ไม่นับ ${num(exN)} ห้อง` : '');
       $('pageSub').textContent = `${range} · ${depName}`;
-      if (view === 'vtime') {
+      if (view === 'vcmp') {
+        const d = await loadCmp(p, () => my === seq);
+        if (my === seq && d) {
+          const cs = d.days.map((x) => x.d.invCut).filter(Boolean);
+          if (cs.length) showCut({ invCut: ['total', 'lab', 'xray', 'proc'].reduce((o, k) => ({ ...o, [k]: cs.reduce((a, c) => a + (c[k] || 0), 0) }), {}) });
+        }
+      } else if (view === 'vtime') {
         const d = await API.data('visits', p);
         if (my === seq) { lastSources = d.sources; lastUsage = d.drugUsage; renderVtime(d); showCut(d); }
       } else if (view === 'dashboard') {
@@ -1075,6 +1087,102 @@
   });
   window.addEventListener('resize', () => { if (view === 'vtime') { layoutLabels($('vtDeps'), 30); layoutLabels($('vtRoomAvg'), 30); layoutLabels($('vtPts'), 30); } });
 
+  // ---------- เปรียบเทียบระยะเวลาเฉลี่ยรายวัน: 1 แถว = 1 วัน (คิดเวลาเหมือนแดชบอร์ดเวลา) ----------
+  // ดึงทีละวัน ไม่ติดเพดาน 20,000 visit · วันที่ผ่านมาแล้วเก็บไว้ในหน้าเว็บ (วันนี้ดึงใหม่ทุกครั้ง)
+  const CMP_MAX_DAYS = 62, CMP_PAR = 3;
+  const TH_WDAY = ['อาทิตย์', 'จันทร์', 'อังคาร', 'พุธ', 'พฤหัสบดี', 'ศุกร์', 'เสาร์'];
+  const cmpCache = new Map();
+  let cmpData = null, cmpOpen = new Set(), cmpFirst = true;
+  const ymd = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+  function cmpDayList(start, end) {
+    const out = [], d = new Date(start + 'T00:00:00'), e = new Date(end + 'T00:00:00');
+    while (d <= e) { out.push(ymd(d)); d.setDate(d.getDate() + 1); }
+    return out;
+  }
+  async function loadCmp(p, isCur) {
+    let days = cmpDayList(p.start, p.end);
+    const cut = days.length > CMP_MAX_DAYS;
+    if (cut) days = days.slice(-CMP_MAX_DAYS);
+    const res = new Array(days.length);
+    let done = 0, next = 0;
+    $('cmpCount').textContent = '';
+    $('cmpDays').innerHTML = `<div class="cmp-prog" id="cmpProg">กำลังดึงข้อมูล 0 / ${num(days.length)} วัน…</div>`;
+    const todayS = today();
+    const one = async (day) => {
+      const q = { ...p, start: day, end: day };
+      const key = JSON.stringify(q) + '|' + exN;
+      if (cmpCache.has(key)) return cmpCache.get(key);
+      const d = await API.data('visits', q);
+      const v = { day, fromScreen: d.fromScreen, items: vtPrep(d), d };
+      if (day < todayS) cmpCache.set(key, v);
+      return v;
+    };
+    const worker = async () => {
+      while (next < days.length) {
+        const i = next++;
+        res[i] = await one(days[i]);
+        done++;
+        if (!isCur()) return;
+        const el = $('cmpProg'); if (el) el.textContent = `กำลังดึงข้อมูล ${num(done)} / ${num(days.length)} วัน…`;
+      }
+    };
+    await Promise.all(Array.from({ length: Math.min(CMP_PAR, days.length) }, worker));
+    if (!isCur()) return null;
+    const last = res[res.length - 1];
+    if (last) { lastSources = last.d.sources; lastUsage = last.d.drugUsage; }
+    cmpData = { cut, days: res.map((x) => ({ ...x, sum: vtSummary(x.items) })) };
+    cmpData.all = vtSummary(res.flatMap((x) => x.items));
+    cmpOpen = new Set([...cmpOpen].filter((k) => days.includes(k)));
+    drawCmp();
+    return cmpData;
+  }
+  const cmpDayLabel = (day) => `${TH_WDAY[new Date(day + 'T00:00:00').getDay()]} ${thDate(day)}`;
+  function cmpDiff(v, base) {
+    if (v === null || base === null) return '';
+    const d = Math.round(v - base);
+    if (!d) return '<span class="cmp-diff">= เฉลี่ย</span>';
+    return `<span class="cmp-diff ${d > 0 ? 'up' : 'down'}" title="เทียบกับเฉลี่ยทุกวัน">${d > 0 ? '▲' : '▼'} ${tlMin(Math.abs(d))}</span>`;
+  }
+  function cmpRooms(x) {
+    const groups = new Map();
+    for (const it of x.items) {
+      const k = it.r.depcode || '';
+      if (!groups.has(k)) groups.set(k, { depcode: k, department: it.r.department, items: [] });
+      groups.get(k).items.push(it);
+    }
+    const gs = [...groups.values()].map((g) => ({ ...g, sum: vtSummary(g.items) })).sort((a, b) => b.sum.count - a.sum.count);
+    return `<div class="cmp-rooms">${gs.map((g) => vtDepHtml(g).replace(/ title="คลิกเพื่อดูรายชื่อผู้รับบริการของจุดนี้"/, '')).join('')}</div>`;
+  }
+  function drawCmp() {
+    if (!cmpData) return;
+    const k = $('cmpSort').value, all = cmpData.all;
+    const ds = [...cmpData.days].sort((a, b) => (k === 'date' ? a.day.localeCompare(b.day) : k === 'dateDesc' ? b.day.localeCompare(a.day)
+      : k === 'count' ? b.sum.count - a.sum.count : (b.sum[k] ?? -1) - (a.sum[k] ?? -1)));
+    const withData = ds.filter((x) => x.sum.count).length;
+    $('cmpCount').textContent = `(${num(ds.length)} วัน · มีผู้รับบริการ ${num(withData)} วัน · ${num(all.count)} ราย)${cmpData.cut ? ` · เกิน ${CMP_MAX_DAYS} วัน แสดงเฉพาะ ${CMP_MAX_DAYS} วันล่าสุด` : ''}`;
+    if (!ds.length) { $('cmpDays').innerHTML = '<div class="empty">ไม่มีข้อมูล</div>'; return; }
+    const row = (x) => {
+      const open = cmpOpen.has(x.day);
+      let h = vtDepHtml({ depcode: x.day, department: cmpDayLabel(x.day), sum: x.sum })
+        .replace('class="vt-dep', `class="vt-dep${open ? ' cmp-open' : ''}`)
+        .replace('คลิกเพื่อดูรายชื่อผู้รับบริการของจุดนี้', open ? 'คลิกเพื่อซ่อนรายจุดบริการ' : 'คลิกเพื่อดูแยกตามจุดบริการของวันนี้');
+      if (x.sum.withTl) h = h.replace(/(<span class="vt-stat">[\s\S]*?)<\/span>/, `$1 ${cmpDiff(x.sum.total, all.total)}</span>`);
+      return h + (open && x.items.length ? cmpRooms(x) : '');
+    };
+    $('cmpDays').innerHTML = vtDepHtml({ depcode: '*', department: `เฉลี่ยทุกวัน (${num(ds.length)} วัน)`, sum: all }).replace('class="vt-dep', 'class="vt-dep vt-all').replace(/ title="[^"]*"/, '')
+      + ds.map(row).join('');
+    requestAnimationFrame(() => layoutLabels($('cmpDays'), 30));
+  }
+  $('cmpDays').addEventListener('click', (e) => {
+    const el = e.target.closest('.vt-dep');
+    if (!el || el.closest('.cmp-rooms') || el.dataset.dep === '*') return;
+    const k = el.dataset.dep;
+    if (cmpOpen.has(k)) cmpOpen.delete(k); else cmpOpen.add(k);
+    drawCmp();
+  });
+  $('cmpSort').addEventListener('change', drawCmp);
+  window.addEventListener('resize', () => { if (view === 'vcmp') layoutLabels($('cmpDays'), 30); });
+
   // ค้นหา HN / ชื่อ / นามสกุล: ส่งคำค้นไปเซิร์ฟเวอร์ (ข้อมูลในหน้าเว็บปิดบังไว้ ค้นจากหน้าเว็บไม่ได้) · ล้างคำค้น = กลับไปรายชื่อทั้งหมด
   let fullVisits = null, searchT = 0, searchSeq = 0;
   async function runSearch() {
@@ -1286,10 +1394,12 @@
     const u = lastUsage || {};
     const total = Object.values(u).reduce((a, b) => a + b, 0);
     const isEr = view === 'er';
-    modal.querySelector('.about-opd').classList.toggle('hidden', isEr || view === 'vtime');
-    modal.querySelector('.about-vtime').classList.toggle('hidden', view !== 'vtime');
+    const isT = view === 'vtime' || view === 'vcmp';
+    modal.querySelector('.about-opd').classList.toggle('hidden', isEr || isT);
+    modal.querySelector('.about-vtime').classList.toggle('hidden', !isT);
+    modal.querySelector('.about-vcmp').classList.toggle('hidden', view !== 'vcmp');
     modal.querySelector('.about-er').classList.toggle('hidden', !isEr);
-    $('aboutTitle').textContent = isEr ? 'ℹ About · ห้องฉุกเฉิน (ER) คิดจากอะไร' : view === 'vtime' ? 'ℹ About · แดชบอร์ดเวลาผู้มารับบริการ OPD นับเวลาจากไหน' : 'ℹ About · แดชบอร์ดข้อมูลผู้มารับบริการ OPD คิดจากอะไร';
+    $('aboutTitle').textContent = isEr ? 'ℹ About · ห้องฉุกเฉิน (ER) คิดจากอะไร' : view === 'vcmp' ? 'ℹ About · เปรียบเทียบระยะเวลาเฉลี่ย นับเวลาจากไหน' : view === 'vtime' ? 'ℹ About · แดชบอร์ดเวลาผู้มารับบริการ OPD นับเวลาจากไหน' : 'ℹ About · แดชบอร์ดข้อมูลผู้มารับบริการ OPD คิดจากอะไร';
     $(isEr ? 'aboutDrugEr' : 'aboutDrug').innerHTML = s && s.drug ? s.drug.map((d) => `<li class="${d.available ? '' : 'na'}">${esc(d.label)}
         ${d.available ? (u[d.short] ? `<span class="badge green">ใช้ ${num(u[d.short])} ราย</span>` : '<span class="badge gray">ไม่มีข้อมูลในช่วงนี้</span>')
           : '<span class="badge gray">ไม่มีตารางนี้</span>'}</li>`).join('')
